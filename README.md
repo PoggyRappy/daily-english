@@ -1,0 +1,47 @@
+# 每日英文（PWA）
+
+每天約 15 分鐘的英文練習：新單字卡、短文、3 題文法加 2 題閱讀，答錯的單字會在第 1、3、7 天複習。
+程度設定為多益 750 以上。內容由 AI 每天產生，出題規則寫在 [prompts/daily.md](prompts/daily.md)。
+
+用手機瀏覽器打開網址，再「安裝到主畫面」，之後就像一般 App 一樣，點圖示就能用。
+
+## 第一次使用
+
+1. 用 Android 的 Chrome 打開網址，點首頁的「📲 安裝到主畫面」（或 Chrome 選單 →「加到主畫面」）。
+2. 打開 App →「設定」→ 貼上 Gemini API 金鑰（到 aistudio.google.com 免費申請）。
+3. 在「設定」按「📅 加到 Google 日曆」，在日曆頁面按「儲存」，每天就會收到提醒。
+
+## 和規則檔（prompts/build-app.md）不同的地方
+
+規則檔原本是寫給 Expo 手機 App 的，改成 PWA 後有這些調整：
+
+| 規則 | PWA 的做法 | 原因 |
+| --- | --- | --- |
+| 資料存在 expo-sqlite | 存在瀏覽器的 IndexedDB（同樣是 words、daily_sessions、flags 三張表） | 瀏覽器沒有 SQLite |
+| API 金鑰放 .env 或 expo-secure-store | 在設定頁輸入，只存在手機的 IndexedDB | 網頁的 .env 會被打包進公開的程式碼，金鑰會外洩 |
+| 用 claude-sonnet-5-5 出題 | 預設改用 Google Gemini 免費方案，設定頁可切回 Claude | 不想付費 |
+| 用 mode="grade" 請 AI 批改 | 在手機上直接比對答案，解析使用出題時一起產生的內容 | 省一次 AI 呼叫和免費額度 |
+| 21:00 本地推播，未完成才通知 | Google 日曆每天提醒；打開 App 時如果過了提醒時間又還沒學，首頁會顯示提醒 | PWA 沒有伺服器就不能自己排推播，而規則不准建伺服器 |
+
+## 開發
+
+需要 Node.js 24。
+
+```powershell
+npm install
+npm run dev        # 本機開發：http://localhost:5173
+npm test           # 跑測試
+npm run build      # 型別檢查 + 建置到 dist/
+```
+
+改了 `prompts/daily.md` 之後重新建置，App 就會用新的出題規則。
+
+## 部署
+
+推到 GitHub 的 `main` 分支後，GitHub Actions（`.github/workflows/deploy.yml`）會自動跑測試、建置，並發佈到 GitHub Pages：
+`https://<你的帳號>.github.io/<repo 名稱>/`
+
+## 注意
+
+- 學習紀錄只存在那支手機的瀏覽器裡。清除 Chrome 的網站資料，或從主畫面移除 App 時選擇刪除資料，紀錄就會不見。
+- Gemini 免費方案送出的內容（出題要求、已學單字）會被 Google 用來改善產品。
