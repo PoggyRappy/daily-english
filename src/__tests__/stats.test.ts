@@ -2,35 +2,38 @@ import type { ItemResult } from '../schema';
 import { accuracy, weakPoints, weeklyReport, type SessionRecord } from '../stats';
 import { validContent } from '../__fixtures__/content';
 
-function session(date: string, wrongGrammar: string[], wrongWords: number, completed = true): SessionRecord {
+let nextId = 1;
+function lesson(date: string, wrongGrammar: string[], wrongWords: number, completed = true): SessionRecord {
   const content = validContent();
   const results: ItemResult[] = [
     ...content.words.map((w, i) => ({ kind: 'new' as const, ref: w.word, type: 'cloze' as const, correct: i >= wrongWords })),
     ...content.grammar.map((g) => ({ kind: 'grammar' as const, ref: g.id, type: 'grammar' as const, correct: !wrongGrammar.includes(g.id) })),
   ];
-  return { date, content, results, xp: completed ? 100 : 0, completed };
+  return { id: nextId++, date, content, results: completed ? results : null, xp: completed ? 100 : 0, completed };
 }
 
 describe('週報（用假資料手算比對）', () => {
-  // G1 = present perfect，G2 = relative clauses；每天 12 題
+  // G1 = present perfect，G2 = relative clauses；每關 10 字 + 4 文法 = 14 題
   const sessions = [
-    session('2026-12-10', ['G1', 'G2'], 0), // 超過 7 天，不算
-    session('2026-12-13', ['G1'], 2), // 9/12 = 75%
-    session('2026-12-15', ['G2'], 0), // 11/12 = 92%
-    session('2026-12-18', [], 0), // 12/12 = 100%
-    session('2026-12-19', ['G1'], 0, false), // 未完成：不算天數，但錯題仍計入
+    lesson('2026-12-10', ['G1', 'G2'], 0), // 超過 7 天，不算
+    lesson('2026-12-13', ['G1'], 2), // 11/14
+    lesson('2026-12-13', [], 0), // 同一天第 2 關 14/14 → 當天 25/28 = 89%
+    lesson('2026-12-15', ['G2'], 0), // 13/14 = 93%
+    lesson('2026-12-18', [], 0), // 14/14 = 100%
+    lesson('2026-12-19', ['G1'], 0, false), // 未完成：不算
   ];
 
   test('學習天數、經驗值、平均答對率、新單字數、最常錯的文法點', () => {
     const r = weeklyReport(sessions, '2026-12-19');
     expect(r.from).toBe('2026-12-13');
-    expect(r.days.map((d) => d.completed)).toEqual([true, false, true, false, false, true, false]);
+    expect(r.days.map((d) => d.lessons)).toEqual([2, 0, 1, 0, 0, 1, 0]);
+    expect(r.days[0]).toMatchObject({ xp: 200, accuracy: 89, newWords: 20 });
     expect(r.studyDays).toBe(3);
-    expect(r.weekXp).toBe(300);
-    expect(r.averageAccuracy).toBe(89); // (75 + 92 + 100) / 3 = 89
-    expect(r.newWords).toBe(30);
+    expect(r.weekXp).toBe(400);
+    expect(r.averageAccuracy).toBe(94); // (89 + 93 + 100) / 3 = 94
+    expect(r.newWords).toBe(40);
     expect(r.topWrongTopics).toEqual([
-      { topic: 'present perfect', count: 2 },
+      { topic: 'present perfect', count: 1 },
       { topic: 'relative clauses', count: 1 },
     ]);
   });
@@ -40,7 +43,8 @@ describe('週報（用假資料手算比對）', () => {
     expect(accuracy([])).toBeNull();
   });
 
-  test('弱點：近 7 天（不含今天）答錯的文法點', () => {
+  test('弱點：近 7 天（含今天）完成的關卡裡答錯的文法點', () => {
     expect(weakPoints(sessions, '2026-12-19')).toEqual(['present perfect', 'relative clauses']);
+    expect(weakPoints([...sessions, lesson('2026-12-19', ['G3'], 0)], '2026-12-19')).toContain('passive voice');
   });
 });

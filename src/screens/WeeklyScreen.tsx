@@ -124,7 +124,7 @@ export function WeeklyScreen(props: { onExit: () => void }) {
           ))}
         </div>
         <p className="muted">其餘為 B2。</p>
-        <h2 style={{ marginTop: 14 }}>每日單字數</h2>
+        <h2 style={{ marginTop: 14 }}>每關單字數</h2>
         <div className="chips" style={{ marginBottom: 14 }}>
           {WORD_OPTIONS.map((v) => (
             <button key={v} className={`pick ${settings.wordsPerDay === v ? 'on' : ''}`} onClick={() => update({ wordsPerDay: v })}>

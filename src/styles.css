@@ -231,3 +231,37 @@ input:focus { outline: none; border-color: var(--teal); }
 .topic .name { flex: 1; font-weight: 800; }
 .flagrow { border-top: 1px solid var(--line); padding-top: 8px; margin: 8px 0 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+
+/* 首頁角色 */
+.node.today { font-size: 0; }
+.runner {
+  position: absolute; z-index: 2; transform: translate(-50%, -88%); pointer-events: none;
+  transition: left 1.3s cubic-bezier(0.45, 0, 0.55, 1), top 1.3s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.runner svg { display: block; overflow: visible; }
+.runner.left svg { transform: scaleX(-1); }
+.runner .body { animation: idle 1.6s ease-in-out infinite; transform-origin: 32px 72px; }
+.runner.running .body { animation: hop 0.32s ease-in-out infinite; }
+.runner .leg { transform-box: fill-box; transform-origin: 50% 10%; }
+.runner.running .leg.l { animation: swing 0.32s ease-in-out infinite; }
+.runner.running .leg.r { animation: swing 0.32s ease-in-out infinite reverse; }
+.runner.running .arm { transform-box: fill-box; transform-origin: 50% 10%; animation: swing 0.32s ease-in-out infinite reverse; }
+@keyframes idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes hop { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-9px) rotate(4deg); } }
+@keyframes swing { 0%, 100% { transform: rotate(-30deg); } 50% { transform: rotate(30deg); } }
+.today-score { margin: 0 0 8px; font-weight: 800; color: var(--gold-dark); }
+@media (prefers-reduced-motion: reduce) { .runner { transition: none; } .runner .body, .runner .leg, .runner .arm { animation: none !important; } }
+
+/* 圖鑑：橫列，完整顯示單字 */
+.dex-list { display: grid; gap: 8px; }
+.dex-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  border: 0; border-radius: 16px; padding: 12px 14px; background: #fff; box-shadow: var(--shadow);
+  border-left: 6px solid var(--line); font: inherit; color: var(--ink);
+}
+.dex-row .w { font-weight: 900; font-size: 1.05rem; }
+.dex-row .pos { font-size: 0.75rem; color: var(--muted); font-weight: 700; }
+.dex-row .z { margin-left: auto; font-size: 0.9rem; color: var(--muted); text-align: right; }
+.dex-row .badge { font-size: 1.1rem; flex: none; }
+.dex-row.mastered { border-left-color: var(--gold); background: linear-gradient(90deg, #fff6d6, #fff 70%); }
+.dex-row.learning { border-left-color: var(--sky); }

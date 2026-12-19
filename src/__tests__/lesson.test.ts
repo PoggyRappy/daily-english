@@ -1,4 +1,4 @@
-import { BLANK, blankSentence, buildLesson, checkAnswer, pickDistractors, stripLetter, type Exercise } from '../lesson';
+import { BLANK, blankSentence, buildLesson, checkAnswer, interleave, pickDistractors, retryExercise, stripLetter } from '../lesson';
 import { validContent } from '../__fixtures__/content';
 
 // 固定的亂數，讓結果可重現
@@ -31,20 +31,32 @@ test('干擾選項優先挑同詞性、不含答案本身', () => {
 
 describe('buildLesson', () => {
   const c = validContent();
-  const steps = buildLesson(c.words, c.grammar, [c.words[0]], seeded());
-  const exercises = steps.filter((s) => s.kind === 'exercise').map((s) => (s as { exercise: Exercise }).exercise);
+  const exercises = buildLesson(c.words, c.grammar, [c.words[0]], seeded());
 
-  test('順序：複習 → 每個新字（介紹 + 練習）→ 2 題文法', () => {
-    expect(steps[0]).toMatchObject({ kind: 'exercise', exercise: { kind: 'review' } });
-    expect(steps[1]).toMatchObject({ kind: 'intro', word: { word: 'meticulous' } });
-    expect(steps[2]).toMatchObject({ kind: 'exercise', exercise: { kind: 'new', ref: 'meticulous' } });
-    expect(steps.slice(-2).map((s) => s.kind === 'exercise' && s.exercise.type)).toEqual(['grammar', 'grammar']);
-    expect(steps).toHaveLength(1 + 10 * 2 + 2);
+  test('每個字、每題文法各出一題，沒有先給答案的介紹卡', () => {
+    expect(exercises).toHaveLength(1 + 10 + 4);
+    expect(exercises.filter((e) => e.kind === 'grammar')).toHaveLength(4);
   });
 
-  test('新字題型輪流：填空 → 看中文選英文 → 拼字', () => {
-    const types = exercises.filter((e) => e.kind === 'new').map((e) => e.type);
-    expect(types.slice(0, 6)).toEqual(['cloze', 'zh2en', 'spell', 'cloze', 'zh2en', 'spell']);
+  test('順序是打散的，不是照 AI 給的單字順序', () => {
+    const order = exercises.filter((e) => e.kind === 'new').map((e) => e.ref);
+    expect(order).not.toEqual(c.words.map((w) => w.word));
+    expect([...order].sort()).toEqual(c.words.map((w) => w.word).sort());
+  });
+
+  test('文法題穿插在中間：不在第一題、不會連續兩題', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const ex = buildLesson(c.words, c.grammar, [], seeded(seed));
+      const pos = ex.map((e, i) => (e.kind === 'grammar' ? i : -1)).filter((i) => i >= 0);
+      expect(pos).toHaveLength(4);
+      expect(pos[0]).toBeGreaterThan(0);
+      for (let i = 1; i < pos.length; i++) expect(pos[i] - pos[i - 1]).toBeGreaterThan(1);
+    }
+  });
+
+  test('新字只出有中文提示的選擇題（填空、看中文選英文），兩種都有', () => {
+    const types = new Set(exercises.filter((e) => e.kind === 'new').map((e) => e.type));
+    expect(types).toEqual(new Set(['cloze', 'zh2en']));
   });
 
   test('選擇題有 4 個不重複的選項，且包含正確答案', () => {
@@ -68,11 +80,18 @@ describe('buildLesson', () => {
   });
 });
 
-test('拼字題不分大小寫、接受原形或例句中的詞形', () => {
+test('interleave 保留全部項目與原本順序', () => {
+  const out = interleave([1, 2, 3, 4, 5, 6], [100, 200], seeded());
+  expect(out.filter((x) => x < 100)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(out.filter((x) => x >= 100)).toEqual([100, 200]);
+});
+
+test('答錯重練：單字題改成拼字，不分大小寫、接受原形或例句中的詞形', () => {
   const c = validContent();
-  const steps = buildLesson(c.words.slice(0, 3), [], [], seeded());
-  const spell = steps.find((s) => s.kind === 'exercise' && s.exercise.type === 'spell');
-  const ex = (spell as { exercise: Exercise }).exercise;
+  const first = buildLesson([c.words[2]], [], [], seeded())[0];
+  const ex = retryExercise(first, seeded());
+  expect(ex.type).toBe('spell');
+  expect(ex.id).toBe(`${first.id}:retry`);
   expect(checkAnswer(ex, ' PRAGMATIC ')).toBe(true);
   expect(checkAnswer(ex, 'pragmatik')).toBe(false);
 });

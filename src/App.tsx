@@ -14,6 +14,7 @@ export interface InstallPromptEvent extends Event {
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('home');
+  const [lessonKey, setLessonKey] = useState(0);
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
 
   useEffect(() => {
@@ -45,7 +46,9 @@ export function App() {
       {screen === 'home' && (
         <HomeScreen onNavigate={go} installEvent={installEvent} onInstalled={() => setInstallEvent(null)} />
       )}
-      {screen === 'lesson' && <LessonScreen onExit={() => go('home')} />}
+      {screen === 'lesson' && (
+        <LessonScreen key={lessonKey} onExit={() => go('home')} onAgain={() => setLessonKey((k) => k + 1)} />
+      )}
       {screen === 'weekly' && <WeeklyScreen onExit={() => go('home')} />}
       {screen === 'collection' && <CollectionScreen onExit={() => go('home')} />}
       {screen === 'settings' && <SettingsScreen onExit={() => go('home')} />}

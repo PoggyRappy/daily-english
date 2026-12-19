@@ -2,17 +2,19 @@ import 'fake-indexeddb/auto';
 import { addDays } from '../dates';
 import {
   addFlag,
+  addLesson,
   allSessions,
   allWords,
-  completeSession,
+  completeLesson,
   dueWords,
   getApiKey,
-  getSession,
+  getDb,
+  getLesson,
   listFlags,
   loadSettings,
   recordReview,
+  pendingLesson,
   resetDbForTests,
-  saveContent,
   saveLearnedWords,
   saveSettings,
   setApiKey,
@@ -25,16 +27,16 @@ beforeEach(() => resetDbForTests());
 
 const today = '2026-12-19';
 
-test('完成關卡：答錯的字排入 1、3、7 天複習，當天變成已完成', async () => {
+test('完成關卡：答錯的字排入 1、3、7 天複習，關卡變成已完成', async () => {
   const content = validContent();
-  await saveContent(today, content);
+  const { id } = await addLesson(content, '2026-12-18');
   const results: ItemResult[] = content.words.map((w, i) => ({ kind: 'new', ref: w.word, type: 'cloze', correct: i >= 2 }));
   await saveLearnedWords(content.words, today, results);
-  await completeSession(today, results, 100);
+  await completeLesson(id, today, results, 100);
 
-  const s = await getSession(today);
-  expect(s?.completed).toBe(true);
-  expect(s?.xp).toBe(100);
+  const s = await getLesson(id);
+  expect(s).toMatchObject({ completed: true, xp: 100, date: today }); // 日期記成完成那天
+  expect(await pendingLesson()).toBeNull();
   const words = await allWords();
   expect(words).toHaveLength(10);
   expect(words.find((w) => w.key === 'meticulous')).toMatchObject({ correct: 0, wrong: 1 });
@@ -59,14 +61,39 @@ test('複習排程：第 1、3、7 天各出現一次', async () => {
 test('出題要避開：已學過的字 + 已產生但還沒學的字', async () => {
   const c = validContent();
   await saveLearnedWords(c.words.slice(0, 2), today, []);
-  await saveContent(addDays(today, 1), { ...c, words: c.words.slice(5, 7) });
+  await addLesson({ ...c, words: c.words.slice(5, 7) }, today);
   expect((await wordsToAvoid()).sort()).toEqual(['ambiguous', 'meticulous', 'mitigate', 'ubiquitous']);
 });
 
-test('每日紀錄依日期排序', async () => {
-  await saveContent('2026-12-20', validContent());
-  await saveContent('2026-12-18', validContent());
-  expect((await allSessions()).map((s) => s.date)).toEqual(['2026-12-18', '2026-12-20']);
+test('一天可以玩很多關：關卡編號遞增，還沒玩的那關就是下一關', async () => {
+  const a = await addLesson(validContent(), today);
+  await completeLesson(a.id, today, [], 20);
+  const b = await addLesson(validContent(), today);
+  expect([a.id, b.id]).toEqual([1, 2]);
+  expect((await pendingLesson())?.id).toBe(2);
+  expect((await allSessions()).map((s) => s.date)).toEqual([today, today]);
+});
+
+test('從第 2 版升級：舊的每日紀錄依日期轉成第 1、2… 關', async () => {
+  await resetDbForTests();
+  const { openDB } = await import('idb');
+  const old = await openDB('daily-english', 2, {
+    upgrade(db) {
+      db.createObjectStore('words', { keyPath: 'key' }).createIndex('learnedDate', 'learnedDate');
+      db.createObjectStore('daily_sessions', { keyPath: 'date' });
+      db.createObjectStore('flags', { keyPath: 'id', autoIncrement: true });
+      db.createObjectStore('kv');
+    },
+  });
+  await old.put('daily_sessions', { date: '2026-12-18', content: validContent(), results: [], xp: 50, completed: true });
+  await old.put('daily_sessions', { date: '2026-12-17', content: validContent(), results: [], xp: 30, completed: true });
+  old.close();
+  const sessions = await allSessions();
+  expect(sessions.map((s) => [s.id, s.date, s.xp])).toEqual([
+    [1, '2026-12-17', 30],
+    [2, '2026-12-18', 50],
+  ]);
+  expect([...(await getDb()).objectStoreNames]).not.toContain('daily_sessions');
 });
 
 test('標記有問題、設定與金鑰', async () => {

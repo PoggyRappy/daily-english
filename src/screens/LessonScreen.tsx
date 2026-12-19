@@ -1,16 +1,18 @@
-// 每日關卡：一次一題，答完馬上看對錯和中文解釋；答錯的題目會在最後再出現一次。
+// 關卡：一次一題，答完馬上看對錯和中文解釋；答錯的題目會在最後改成拼字再練一次。
+// 一天可以玩很多關，每完成一關都有經驗值。
 import { useEffect, useMemo, useState } from 'react';
-import { addDays, todayKey } from '../dates';
-import { allSessions, completeSession, dueWords, recordReview, saveLearnedWords } from '../db';
+import { todayKey } from '../dates';
+import { allSessions, completeLesson, dueWords, recordReview, saveLearnedWords, type Session } from '../db';
 import { levelInfo, streak, xpForLesson } from '../game';
-import { BLANK, buildLesson, checkAnswer, type Exercise, type Step } from '../lesson';
-import { ensureContent } from '../prepare';
-import type { DailyContent, ItemResult, Word } from '../schema';
+import { BLANK, buildLesson, checkAnswer, retryExercise, type Exercise } from '../lesson';
+import { ensureNextLesson } from '../prepare';
+import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
-import { Button, FlagButton, Loading, SpeakButton, speak } from '../ui';
-import { findWordMatch } from '../validate';
+import { Button, FlagButton, Loading, speak } from '../ui';
 
 interface Summary {
+  lessonNo: number;
+  todayCount: number;
   xp: number;
   accuracy: number;
   streak: number;
@@ -19,10 +21,10 @@ interface Summary {
   wrongWords: string[];
 }
 
-export function LessonScreen(props: { onExit: () => void }) {
+export function LessonScreen(props: { onExit: () => void; onAgain: () => void }) {
   const today = todayKey();
-  const [content, setContent] = useState<DailyContent | null>(null);
-  const [queue, setQueue] = useState<Step[]>([]);
+  const [lesson, setLesson] = useState<Session | null>(null);
+  const [queue, setQueue] = useState<Exercise[]>([]);
   const [pos, setPos] = useState(0);
   const [results, setResults] = useState<Map<string, ItemResult>>(new Map());
   const [choice, setChoice] = useState('');
@@ -35,11 +37,11 @@ export function LessonScreen(props: { onExit: () => void }) {
     let cancelled = false;
     (async () => {
       try {
-        const c = await ensureContent(today);
+        const l = await ensureNextLesson();
         const due = (await dueWords(today)).map((w) => w.word);
         if (cancelled) return;
-        setContent(c);
-        setQueue(buildLesson(c.words, c.grammar, due));
+        setLesson(l);
+        setQueue(buildLesson(l.content!.words, l.content!.grammar, due));
         setPos(0);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -58,11 +60,13 @@ export function LessonScreen(props: { onExit: () => void }) {
     const xp = xpForLesson(list);
     const before = (await allSessions()).filter((s) => s.completed);
     const xpBefore = before.reduce((a, s) => a + s.xp, 0);
-    await saveLearnedWords(content!.words, today, list);
+    await saveLearnedWords(lesson!.content!.words, today, list);
     for (const r of list.filter((x) => x.kind === 'review')) await recordReview(r.ref, r.correct, today);
-    await completeSession(today, list, xp);
+    await completeLesson(lesson!.id, today, list, xp);
     const done = new Set([...before.map((s) => s.date), today]);
     setSummary({
+      lessonNo: lesson!.id,
+      todayCount: before.filter((s) => s.date === today).length + 1,
       xp,
       accuracy: accuracy(list) ?? 0,
       streak: streak(done, today),
@@ -70,8 +74,8 @@ export function LessonScreen(props: { onExit: () => void }) {
       levelAfter: levelInfo(xpBefore + xp).level,
       wrongWords: list.filter((r) => !r.correct && r.kind !== 'grammar').map((r) => r.ref),
     });
-    // 先把明天的題目準備好，明天打開就不用等
-    ensureContent(addDays(today, 1)).catch(() => {});
+    // 先把下一關準備好，想再玩一關就不用等
+    ensureNextLesson().catch(() => {});
   }
 
   function next() {
@@ -89,12 +93,12 @@ export function LessonScreen(props: { onExit: () => void }) {
     if (!retry && !results.has(ex.id)) {
       setResults(new Map(results).set(ex.id, { kind: ex.kind, ref: ex.ref, type: ex.type, correct }));
       // 答錯的題目排到最後再練一次（不影響分數）
-      if (!correct) setQueue([...queue, { kind: 'exercise', exercise: { ...ex, id: `${ex.id}:retry` } }]);
+      if (!correct) setQueue([...queue, retryExercise(ex)]);
     }
   }
 
   const exit = () => {
-    if (summary || !content || window.confirm('確定要離開嗎？這一輪的進度不會保存。')) props.onExit();
+    if (summary || !lesson || window.confirm('確定要離開嗎？這一輪的進度不會保存。')) props.onExit();
   };
 
   if (error) {
@@ -119,11 +123,11 @@ export function LessonScreen(props: { onExit: () => void }) {
       </div>
     );
   }
-  if (summary) return <Done summary={summary} onExit={props.onExit} />;
-  if (!content || !step) return <Loading message="AI 正在準備今天的題目…" />;
+  if (summary) return <Done summary={summary} onExit={props.onExit} onAgain={props.onAgain} />;
+  if (!lesson || !step) return <Loading message="AI 正在準備這一關的題目…" />;
 
   const progress = Math.round((pos / total) * 100);
-  const isRetry = step.kind === 'exercise' && step.exercise.id.endsWith(':retry');
+  const isRetry = step.id.endsWith(':retry');
 
   return (
     <div className="lesson">
@@ -137,30 +141,22 @@ export function LessonScreen(props: { onExit: () => void }) {
       </div>
 
       <div className="lesson-body">
-        {step.kind === 'intro' ? (
-          <Intro word={step.word} date={today} />
-        ) : (
-          <ExerciseView
-            key={step.exercise.id}
-            ex={step.exercise}
-            retry={isRetry}
-            choice={choice}
-            locked={!!feedback}
-            onChoice={setChoice}
-            onSubmit={(v) => check(step.exercise, v, isRetry)}
-          />
-        )}
+        <ExerciseView
+          key={step.id}
+          ex={step}
+          retry={isRetry}
+          choice={choice}
+          locked={!!feedback}
+          onChoice={setChoice}
+          onSubmit={(v) => check(step, v, isRetry)}
+        />
       </div>
 
-      {step.kind === 'intro' ? (
-        <div className="footer">
-          <Button onClick={next}>記住了，來練習！</Button>
-        </div>
-      ) : feedback ? (
-        <Feedback ex={step.exercise} correct={feedback.correct} date={today} onNext={next} />
+      {feedback ? (
+        <Feedback ex={step} correct={feedback.correct} date={today} onNext={next} />
       ) : (
         <div className="footer">
-          <Button disabled={!choice.trim()} onClick={() => check(step.exercise, choice, isRetry)}>
+          <Button disabled={!choice.trim()} onClick={() => check(step, choice, isRetry)}>
             檢查
           </Button>
         </div>
@@ -171,52 +167,6 @@ export function LessonScreen(props: { onExit: () => void }) {
 
 function speakAnswer(ex: Exercise) {
   if (ex.word) speak(ex.word.word);
-}
-
-/** 例句裡把今日單字加粗。 */
-function Highlight(props: { text: string; word: string }) {
-  const m = findWordMatch(props.text, props.word);
-  if (!m) return <>{props.text}</>;
-  return (
-    <>
-      {props.text.slice(0, m.index)}
-      <b>{m.form}</b>
-      {props.text.slice(m.index + m.form.length)}
-    </>
-  );
-}
-
-function Intro(props: { word: Word; date: string }) {
-  const w = props.word;
-  useEffect(() => speak(w.word), [w.word]);
-  return (
-    <>
-      <span className="tag">✨ 新單字</span>
-      <div className="card">
-        <div className="row" style={{ alignItems: 'center' }}>
-          <div className="big-word" lang="en" style={{ flex: 1 }}>
-            {w.word}
-          </div>
-          <SpeakButton text={w.word} />
-        </div>
-        <div className="chips" style={{ margin: '6px 0 12px' }}>
-          <span className="chip">{w.pos}</span>
-          <span className={`chip ${w.cefr === 'C1' ? 'c1' : 'b2'}`}>{w.cefr}</span>
-        </div>
-        <div className="zh-big">{w.meaning_zh}</div>
-        <p className="muted" lang="en">
-          {w.definition_en}
-        </p>
-        <div className="intro-ex">
-          <p lang="en">
-            <Highlight text={w.example} word={w.word} />
-          </p>
-          <p className="muted">{w.example_zh}</p>
-        </div>
-        <FlagButton date={props.date} kind="word" refId={w.word} snippet={`${w.word}: ${w.example}`} />
-      </div>
-    </>
-  );
 }
 
 const TITLES: Record<Exercise['type'], string> = {
@@ -249,7 +199,7 @@ function ExerciseView(props: {
   onSubmit: (v: string) => void;
 }) {
   const { ex } = props;
-  const tag = props.retry ? '🔁 再練一次' : ex.kind === 'review' ? '🔄 複習' : ex.kind === 'grammar' ? '📐 文法' : '✏️ 練習';
+  const tag = props.retry ? '🔁 再練一次' : ex.kind === 'review' ? '🔄 複習' : ex.kind === 'grammar' ? '📐 文法' : '✨ 新單字';
   const tagClass = ex.kind === 'review' ? 'review' : ex.kind === 'grammar' ? 'grammar' : '';
   return (
     <>
@@ -349,15 +299,16 @@ function Feedback(props: { ex: Exercise; correct: boolean; date: string; onNext:
   );
 }
 
-function Done(props: { summary: Summary; onExit: () => void }) {
+function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void }) {
   const s = props.summary;
   return (
     <div className="page">
       <div className="center" style={{ minHeight: 'auto', paddingTop: 30 }}>
         <div className="trophy">🏆</div>
         <h1 className="q-title" style={{ fontSize: '1.6rem' }}>
-          今日冒險完成！
+          第 {s.lessonNo} 關完成！
         </h1>
+        <p className="muted" style={{ margin: 0 }}>今天已經完成 {s.todayCount} 關</p>
         <div className="reward-grid">
           <div className="reward xp">
             <div className="v">+{s.xp}</div>
@@ -379,12 +330,15 @@ function Done(props: { summary: Summary; onExit: () => void }) {
             <p lang="en" style={{ fontWeight: 800 }}>
               {s.wrongWords.join(', ')}
             </p>
-            <p className="muted">會在第 1、3、7 天出現在關卡開頭。</p>
+            <p className="muted">會在第 1、3、7 天穿插在關卡裡複習。</p>
           </div>
         )}
-        <div style={{ width: '100%' }}>
+        <div style={{ width: '100%', display: 'grid', gap: 10 }}>
           <Button variant="gold" onClick={props.onExit}>
             回到地圖
+          </Button>
+          <Button variant="secondary" onClick={props.onAgain}>
+            直接再來一關
           </Button>
         </div>
       </div>

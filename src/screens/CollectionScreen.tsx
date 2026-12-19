@@ -5,7 +5,7 @@ import { mastery, type Mastery } from '../game';
 import { SpeakButton, TopBar } from '../ui';
 
 const LABEL: Record<Mastery, string> = { mastered: '精熟', learning: '複習中', new: '新收集' };
-const BADGE: Record<Mastery, string> = { mastered: '🌟', learning: '🔄', new: '🆕' };
+const BADGE: Record<Mastery, string> = { mastered: '🌟', learning: '🔄', new: '' };
 
 export function CollectionScreen(props: { onExit: () => void }) {
   const [words, setWords] = useState<StoredWord[] | null>(null);
@@ -53,16 +53,21 @@ export function CollectionScreen(props: { onExit: () => void }) {
           <p className="muted">完成每日冒險，學過的單字就會收進圖鑑。答對兩次以上，或完成三次複習，單字就會發光。</p>
         </div>
       ) : (
-        <div className="dex-grid">
+        <div className="dex-list">
           {shown.map((w) => {
             const m = mastery(w);
             return (
-              <button key={w.key} className={`dex-card ${m}`} onClick={() => setOpen(w)}>
-                <span className="badge">{BADGE[m]}</span>
+              <button key={w.key} className={`dex-row ${m}`} onClick={() => setOpen(w)}>
                 <span className="w" lang="en">
                   {w.word.word}
                 </span>
+                <span className="pos">{w.word.pos}</span>
                 <span className="z">{w.word.meaning_zh}</span>
+                {BADGE[m] && (
+                  <span className="badge" aria-label={LABEL[m]}>
+                    {BADGE[m]}
+                  </span>
+                )}
               </button>
             );
           })}

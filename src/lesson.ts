@@ -1,4 +1,5 @@
-// 用每日內容組出 Duolingo 式的關卡：複習 → 新字介紹 + 練習（題型輪流）→ 文法題。
+// 用一關的內容組出 Duolingo 式的題目：新字、複習字和文法題隨機打散，文法題平均穿插在中間。
+// 新字不先給答案：題目本身附中文提示，答完再看完整解釋；答錯的題目最後會改成拼字題再練一次。
 // 題目全部由程式組出，AI 只負責單字資料，所以產生得快、題型也能自由變化。
 import type { ExerciseType, Grammar, Word } from './schema';
 import { findWordMatch } from './validate';
@@ -18,8 +19,6 @@ export interface Exercise {
   word?: Word;
   grammar?: Grammar;
 }
-
-export type Step = { kind: 'intro'; word: Word } | { kind: 'exercise'; exercise: Exercise };
 
 export type Rng = () => number;
 
@@ -100,36 +99,55 @@ function wordExercise(word: Word, type: ExerciseType, kind: 'new' | 'review', po
   };
 }
 
-const NEW_TYPES: ExerciseType[] = ['cloze', 'zh2en', 'spell'];
+/** 新字還沒看過答案，只出有提示的選擇題；複習字可以出拼字。 */
+const NEW_TYPES: ExerciseType[] = ['cloze', 'zh2en'];
+const REVIEW_TYPES: ExerciseType[] = ['spell', 'cloze', 'zh2en'];
 
-export function buildLesson(today: Word[], grammar: Grammar[], due: Word[], rng: Rng = Math.random): Step[] {
-  const pool = [...today, ...due];
-  const steps: Step[] = [];
-  due.forEach((w, i) => {
-    steps.push({ kind: 'exercise', exercise: wordExercise(w, i % 2 === 0 ? 'cloze' : 'zh2en', 'review', pool, rng) });
+function grammarExercise(g: Grammar): Exercise {
+  const letters = ['A', 'B', 'C', 'D'];
+  return {
+    id: `grammar:${g.id}`,
+    kind: 'grammar',
+    type: 'grammar',
+    ref: g.id,
+    prompt: g.question,
+    options: g.options.map(stripLetter),
+    answer: stripLetter(g.options[letters.indexOf(g.answer)] ?? ''),
+    grammar: g,
+  };
+}
+
+/** 把文法題平均穿插進單字題：每題放在自己那一段裡的隨機位置，不會擠在一起，也不會出現在第一題。 */
+export function interleave<T>(items: T[], inserts: T[], rng: Rng): T[] {
+  if (inserts.length === 0) return [...items];
+  const total = items.length + inserts.length;
+  const seg = total / inserts.length;
+  const positions = new Set<number>();
+  inserts.forEach((_, k) => {
+    const lo = Math.max(1, Math.floor(k * seg + seg * 0.25));
+    const hi = Math.max(lo, Math.floor((k + 1) * seg - seg * 0.25));
+    let p = Math.min(total - 1, lo + Math.floor(rng() * (hi - lo + 1)));
+    while (positions.has(p)) p = (p + 1) % total;
+    positions.add(p);
   });
-  today.forEach((w, i) => {
-    steps.push({ kind: 'intro', word: w });
-    steps.push({ kind: 'exercise', exercise: wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng) });
-  });
-  for (const g of grammar) {
-    const letters = ['A', 'B', 'C', 'D'];
-    steps.push({
-      kind: 'exercise',
-      exercise: {
-        id: `grammar:${g.id}`,
-        kind: 'grammar',
-        type: 'grammar',
-        ref: g.id,
-        prompt: g.question,
-        hint: '選出正確的文法',
-        options: g.options.map(stripLetter),
-        answer: stripLetter(g.options[letters.indexOf(g.answer)] ?? ''),
-        grammar: g,
-      },
-    });
-  }
-  return steps;
+  const out: T[] = [];
+  let i = 0;
+  let j = 0;
+  for (let p = 0; p < total; p++) out.push(positions.has(p) ? inserts[j++] : items[i++]);
+  return out;
+}
+
+export function buildLesson(words: Word[], grammar: Grammar[], due: Word[], rng: Rng = Math.random): Exercise[] {
+  const pool = [...words, ...due];
+  const reviewEx = shuffle(due, rng).map((w, i) => wordExercise(w, REVIEW_TYPES[i % REVIEW_TYPES.length], 'review', pool, rng));
+  const newEx = shuffle(words, rng).map((w, i) => wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng));
+  return interleave(shuffle([...reviewEx, ...newEx], rng), shuffle(grammar, rng).map(grammarExercise), rng);
+}
+
+/** 答錯後排到最後再練一次：單字題改成拼字（剛看過答案），文法題原題再做。 */
+export function retryExercise(ex: Exercise, rng: Rng = Math.random): Exercise {
+  const retry = ex.word && ex.type !== 'spell' ? wordExercise(ex.word, 'spell', ex.kind as 'new' | 'review', [ex.word], rng) : ex;
+  return { ...retry, id: `${ex.id}:retry`, kind: ex.kind };
 }
 
 export function checkAnswer(ex: Exercise, input: string): boolean {

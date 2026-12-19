@@ -38,7 +38,7 @@ export function googleCalendarUrl(reminderTime: string, appUrl: string, start: D
   const end = new Date(begin.getTime() + 10 * 60 * 1000);
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: '每日英文：今天學了嗎？',
+    text: 'DE：今天練英文了嗎？',
     details: `打開 App 完成今天的單字、短文和練習題：\n${appUrl}`,
     dates: `${stamp(begin)}/${stamp(end)}`,
     ctz: timeZone,

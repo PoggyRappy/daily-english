@@ -5,7 +5,7 @@ export const WORDS = [
   'ambiguous', 'mitigate', 'tenacious', 'alleviate', 'candid',
 ];
 
-/** 一份合格的每日內容（10 個字、2 題文法）。 */
+/** 一份合格的關卡內容（10 個字、4 題文法）。 */
 export function validContent(): DailyContent {
   return {
     words: WORDS.map((w, i) => ({
@@ -17,9 +17,9 @@ export function validContent(): DailyContent {
       example: `The manager said the new plan was quite ${w} for the whole team.`,
       example_zh: `經理說新計畫對整個團隊來說相當${i}。`,
     })),
-    grammar: [1, 2].map((n) => ({
+    grammar: [1, 2, 3, 4].map((n) => ({
       id: `G${n}`,
-      topic: n === 1 ? 'present perfect' : 'relative clauses',
+      topic: ['present perfect', 'relative clauses', 'passive voice', 'conditionals'][n - 1],
       question: `She ___ here since 2020. (${n})`,
       options: ['A. has lived', 'B. lived', 'C. lives', 'D. is living'],
       answer: 'A' as const,

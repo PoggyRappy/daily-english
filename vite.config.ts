@@ -12,13 +12,13 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: '每日英文',
-        short_name: '每日英文',
+        name: 'DE',
+        short_name: 'DE',
         description: '每天 15 分鐘：單字、短文、文法與閱讀練習',
         lang: 'zh-Hant-TW',
-        theme_color: '#1f4e79',
+        theme_color: '#12b5a5',
         background_color: '#f6f7f9',
         display: 'standalone',
         start_url: base,
@@ -26,7 +26,7 @@ export default defineConfig({
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
     }),

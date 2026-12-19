@@ -7,6 +7,9 @@ export interface GenerateSettings {
   c1Ratio: number;
 }
 
+/** 每關的文法題數。 */
+export const GRAMMAR_COUNT = 4;
+
 export const DEFAULT_SETTINGS: GenerateSettings = { wordsPerDay: 10, c1Ratio: 0.5 };
 
 const TOKEN_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g; // 英文字或數字各算 1 字
@@ -111,7 +114,7 @@ export function validateDailyContent(
   }
 
   // 文法題
-  if (c.grammar.length !== 2) errors.push(`文法題應為 2 題，實際 ${c.grammar.length} 題`);
+  if (c.grammar.length !== GRAMMAR_COUNT) errors.push(`文法題應為 ${GRAMMAR_COUNT} 題，實際 ${c.grammar.length} 題`);
   const ids = new Set<string>();
   for (const g of c.grammar) {
     if (ids.has(g.id)) errors.push(`題號重複：${g.id}`);

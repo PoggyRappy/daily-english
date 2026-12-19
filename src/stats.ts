@@ -2,7 +2,9 @@
 import { addDays } from './dates';
 import type { DailyContent, ItemResult } from './schema';
 
+/** 一關的紀錄。一天可以玩很多關；date 是完成的那天（還沒完成時是產生的那天）。 */
 export interface SessionRecord {
+  id: number; // 第幾關（從 1 開始）
   date: string;
   content: DailyContent | null;
   results: ItemResult[] | null;
@@ -20,7 +22,7 @@ export function accuracy(results: ItemResult[] | null): number | null {
 export function wrongGrammarTopics(sessions: SessionRecord[], from: string, to: string): { topic: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const s of sessions) {
-    if (s.date < from || s.date > to || !s.content || !s.results) continue;
+    if (!s.completed || s.date < from || s.date > to || !s.content || !s.results) continue;
     for (const r of s.results) {
       if (r.correct || r.kind !== 'grammar') continue;
       const g = s.content.grammar.find((x) => x.id === r.ref);
@@ -34,16 +36,9 @@ export function wrongGrammarTopics(sessions: SessionRecord[], from: string, to: 
     .sort((a, b) => b.count - a.count || a.topic.localeCompare(b.topic));
 }
 
-/** 近 7 天（不含今天）答錯的文法點，給出題 AI 參考。 */
+/** 近 7 天（含今天玩過的關卡）答錯的文法點，給出題 AI 參考。 */
 export function weakPoints(sessions: SessionRecord[], today: string): string[] {
-  return wrongGrammarTopics(sessions, addDays(today, -7), addDays(today, -1)).map((t) => t.topic);
-}
-
-export interface DayStat {
-  date: string;
-  completed: boolean;
-  xp: number;
-  accuracy: number | null;
+  return wrongGrammarTopics(sessions, addDays(today, -6), today).map((t) => t.topic);
 }
 
 export interface WeeklyReport {
@@ -57,16 +52,30 @@ export interface WeeklyReport {
   topWrongTopics: { topic: string; count: number }[];
 }
 
+export interface DayStat {
+  date: string;
+  completed: boolean; // 這天至少完成一關
+  lessons: number; // 完成幾關
+  xp: number;
+  accuracy: number | null; // 這天所有題目合起來的答對率
+  newWords: number;
+}
+
 /** 本週 = 今天往回共 7 天。 */
 export function weeklyReport(sessions: SessionRecord[], today: string): WeeklyReport {
   const from = addDays(today, -6);
-  const byDate = new Map(sessions.map((s) => [s.date, s]));
   const days: DayStat[] = [];
   for (let i = 0; i < 7; i++) {
     const date = addDays(from, i);
-    const s = byDate.get(date);
-    const done = !!s?.completed;
-    days.push({ date, completed: done, xp: done ? s!.xp : 0, accuracy: done ? accuracy(s!.results) : null });
+    const done = sessions.filter((s) => s.completed && s.date === date);
+    days.push({
+      date,
+      completed: done.length > 0,
+      lessons: done.length,
+      xp: done.reduce((a, s) => a + s.xp, 0),
+      accuracy: accuracy(done.flatMap((s) => s.results ?? [])),
+      newWords: done.reduce((a, s) => a + (s.content?.words.length ?? 0), 0),
+    });
   }
   const done = days.filter((d) => d.completed);
   const accs = done.map((d) => d.accuracy).filter((a): a is number => a !== null);
@@ -77,7 +86,7 @@ export function weeklyReport(sessions: SessionRecord[], today: string): WeeklyRe
     studyDays: done.length,
     weekXp: done.reduce((a, d) => a + d.xp, 0),
     averageAccuracy: accs.length ? Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) : null,
-    newWords: done.reduce((a, d) => a + (byDate.get(d.date)?.content?.words.length ?? 0), 0),
+    newWords: done.reduce((a, d) => a + d.newWords, 0),
     topWrongTopics: wrongGrammarTopics(sessions, from, today).slice(0, 3),
   };
 }
