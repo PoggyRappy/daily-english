@@ -37,7 +37,7 @@ mode = "grade" 時輸出：
 <限制>
 - words 的數量正好等於 words_per_day，其中 cefr 為 "C1" 的數量 = words_per_day × c1_ratio 四捨五入；每個字都不能出現在 learned_words 裡（比對時不分大小寫、不算詞形變化）。
 - 每個字的 cefr 只能是 "B2" 或 "C1"。
-- 每個 example 只能是一句英文，長度 10–25 字，而且必須用到該單字。
+- 每個 example 只能是一句英文，長度 10–25 字，而且必須用到該單字。字數算法：以空白分開的英文字或數字各算 1 字，標點不算。
 - article.text 為 150–200 個英文字，word_count 要等於實際字數；每個新單字至少出現 1 次（可用詞形變化）。
 - questions 正好 5 題：type 為 "grammar" 的 3 題，"reading" 的 2 題；reading 題的答案必須能在 article 裡找到根據。
 - 每題 4 個選項、只有 1 個正確答案。

@@ -59,3 +59,7 @@ describe('詞形比對', () => {
     expect(isLearned('candid', ['candidate'])).toBe(false);
   });
 });
+
+test('數字也算一個字', () => {
+  expect(countWords('In 2020, she earned 3 awards.')).toBe(6);
+});

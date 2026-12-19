@@ -5,12 +5,14 @@ import { validContent } from '../__fixtures__/content';
 
 const input = { learnedWords: [], weakPoints: [], settings: DEFAULT_SETTINGS };
 
-function fakeCaller(...replies: unknown[]): ModelCaller & { calls: number } {
-  const fn = (async () => {
+function fakeCaller(...replies: unknown[]): ModelCaller & { calls: number; messages: string[] } {
+  const fn = (async (_schema: unknown, message: string) => {
     fn.calls++;
+    fn.messages.push(message);
     return replies.shift() ?? null;
-  }) as unknown as ModelCaller & { calls: number };
+  }) as unknown as ModelCaller & { calls: number; messages: string[] };
   fn.calls = 0;
+  fn.messages = [];
   return fn;
 }
 
@@ -21,6 +23,21 @@ describe('generateDaily（不合格自動重試 1 次）', () => {
     const call = fakeCaller(nineWords(), validContent());
     await expect(generateDaily(call, input)).resolves.toBeTruthy();
     expect(call.calls).toBe(2);
+  });
+
+  test('重試時附上上次的輸出和沒通過的檢查，請 AI 修正', async () => {
+    const call = fakeCaller(nineWords(), validContent());
+    await generateDaily(call, input);
+    expect(call.messages[0]).not.toContain('<上次的輸出>');
+    expect(call.messages[1]).toContain('<上次的輸出>');
+    expect(call.messages[1]).toContain('"word":"meticulous"');
+    expect(call.messages[1]).toContain('- 單字數應為 10，實際 9');
+  });
+
+  test('第一次無法解析時，重試用一般的產生訊息', async () => {
+    const call = fakeCaller(null, validContent());
+    await generateDaily(call, input);
+    expect(call.messages[1]).not.toContain('<上次的輸出>');
   });
 
   test('兩次都不合格 → 丟出錯誤，不會呼叫第 3 次', async () => {

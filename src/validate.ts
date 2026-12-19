@@ -9,7 +9,7 @@ export interface GenerateSettings {
 
 export const DEFAULT_SETTINGS: GenerateSettings = { wordsPerDay: 10, c1Ratio: 0.5 };
 
-const TOKEN_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
+const TOKEN_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g; // 英文字或數字各算 1 字
 
 export function countWords(text: string): number {
   return (text.match(TOKEN_RE) ?? []).length;

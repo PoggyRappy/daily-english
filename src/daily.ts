@@ -21,14 +21,39 @@ export function buildGenerateMessage(input: GenerateInput): string {
   ].join('\n');
 }
 
-/** 產生今日內容；不合格自動重試 1 次，再不合格就丟出錯誤。 */
+/**
+ * 重試用的訊息：附上上次的輸出和沒通過的檢查，請 AI 只修正有問題的地方。
+ * 從頭重新產生的話，常常修好一處又錯另一處。
+ */
+export function buildRetryMessage(input: GenerateInput, previous: unknown, errors: string[]): string {
+  return [
+    buildGenerateMessage(input),
+    '',
+    '<上次的輸出>',
+    JSON.stringify(previous),
+    '</上次的輸出>',
+    '',
+    '<沒通過的檢查>',
+    ...errors.map((e) => `- ${e}`),
+    '</沒通過的檢查>',
+    '',
+    '上次的輸出沒有通過 <限制> 的檢查。請輸出修正後的完整 JSON：只修改上面列出的問題，其他內容保持不變。',
+    '字數的算法：用空白分開的每個英文字（含數字）各算 1 字，標點不算。修改例句時逐字數一遍，確認在 10–25 字之間。',
+  ].join('\n');
+}
+
+/** 產生今日內容；不合格自動重試 1 次（附上問題請 AI 修正），再不合格就丟出錯誤。 */
 export async function generateDaily(call: ModelCaller, input: GenerateInput): Promise<DailyContent> {
   let lastErrors: string[] = [];
+  let previous: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const raw = await call(DailyContentSchema, buildGenerateMessage(input), 'medium');
+    const message =
+      attempt > 0 && previous !== null ? buildRetryMessage(input, previous, lastErrors) : buildGenerateMessage(input);
+    const raw = await call(DailyContentSchema, message, 'medium');
     const result = validateDailyContent(raw, input.learnedWords, input.settings);
     if (result.ok) return result.content;
     lastErrors = raw === null ? ['AI 回傳內容無法解析'] : result.errors;
+    if (raw !== null) previous = raw;
   }
   throw new AiError(`今日內容產生失敗（已重試 1 次）：\n${lastErrors.slice(0, 5).join('\n')}`);
 }
