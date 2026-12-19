@@ -24,11 +24,11 @@ afterEach(() => vi.useRealTimers());
 test('JSON Schema 有 enum、required，物件都不允許多餘欄位', () => {
   const s = toJsonSchema(DailyContentSchema) as { $schema?: string; properties: Record<string, any>; required: string[]; additionalProperties: boolean };
   expect(s.$schema).toBeUndefined();
-  expect(s.required).toEqual(['words', 'article', 'questions']);
+  expect(s.required).toEqual(['words', 'grammar']);
   expect(s.additionalProperties).toBe(false);
   expect(s.properties.words.items.properties.cefr.enum).toEqual(['B2', 'C1']);
   expect(s.properties.words.items.additionalProperties).toBe(false);
-  expect(s.properties.article.additionalProperties).toBe(false);
+  expect(s.properties.grammar.items.additionalProperties).toBe(false);
 });
 
 describe('Gemini（generateContent）', () => {
@@ -50,7 +50,7 @@ describe('Gemini（generateContent）', () => {
     expect(body.contents[0].parts[0].text).toBe('hi');
     expect(body.systemInstruction.parts[0].text).toContain('<任務>');
     expect(body.generationConfig.responseMimeType).toBe('application/json');
-    expect(body.generationConfig.responseJsonSchema.required).toEqual(['words', 'article', 'questions']);
+    expect(body.generationConfig.responseJsonSchema.required).toEqual(['words', 'grammar']);
   });
 
   test('MAX_TOKENS 回傳 null；SAFETY 或被擋丟出錯誤', async () => {

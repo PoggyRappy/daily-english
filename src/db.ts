@@ -1,7 +1,7 @@
 // 本地資料庫（瀏覽器的 IndexedDB）。資料只存在這支手機的這個瀏覽器裡。
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isProvider, normalizeKey, type Provider } from './ai/providers';
-import type { Answers, DailyContent, GradeResult, Word } from './schema';
+import type { DailyContent, ItemResult, Word } from './schema';
 import { afterReview, isDue, startReview, type ReviewState } from './srs';
 import type { SessionRecord } from './stats';
 import { DEFAULT_SETTINGS, type GenerateSettings } from './validate';
@@ -11,13 +11,13 @@ export interface StoredWord {
   word: Word;
   learnedDate: string;
   review: ReviewState | null; // 不在複習排程中為 null
+  correct: number; // 第一次作答答對的次數
+  wrong: number;
 }
 
-export interface Session extends SessionRecord {
-  answers: Answers | null;
-}
+export type Session = SessionRecord;
 
-export type FlagKind = 'word' | 'article' | 'question';
+export type FlagKind = 'word' | 'grammar';
 
 export interface Flag {
   id?: number;
@@ -40,13 +40,27 @@ let dbPromise: Promise<IDBPDatabase<AppDB>> | null = null;
 
 export function getDb(): Promise<IDBPDatabase<AppDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<AppDB>(DB_NAME, 1, {
-      upgrade(db) {
-        const words = db.createObjectStore('words', { keyPath: 'key' });
-        words.createIndex('learnedDate', 'learnedDate');
-        db.createObjectStore('daily_sessions', { keyPath: 'date' });
-        db.createObjectStore('flags', { keyPath: 'id', autoIncrement: true });
-        db.createObjectStore('kv');
+    dbPromise = openDB<AppDB>(DB_NAME, 2, {
+      upgrade(db, oldVersion, _newVersion, tx) {
+        if (oldVersion < 1) {
+          const words = db.createObjectStore('words', { keyPath: 'key' });
+          words.createIndex('learnedDate', 'learnedDate');
+          db.createObjectStore('daily_sessions', { keyPath: 'date' });
+          db.createObjectStore('flags', { keyPath: 'id', autoIncrement: true });
+          db.createObjectStore('kv');
+        } else if (oldVersion < 2) {
+          // 第 2 版改了每日內容的格式（拿掉短文）：舊的每日紀錄無法沿用，單字補上答對/答錯次數
+          void tx.objectStore('daily_sessions').clear();
+          void tx.objectStore('flags').clear();
+          void (async () => {
+            let cursor = await tx.objectStore('words').openCursor();
+            while (cursor) {
+              const w = cursor.value as Partial<StoredWord> & StoredWord;
+              await cursor.update({ ...w, correct: w.correct ?? 0, wrong: w.wrong ?? 0 });
+              cursor = await cursor.continue();
+            }
+          })();
+        }
       },
     });
   }
@@ -66,27 +80,37 @@ export async function resetDbForTests(): Promise<void> {
 
 // ---------- 單字 ----------
 
-export async function learnedWordList(): Promise<string[]> {
+export async function allWords(): Promise<StoredWord[]> {
   const db = await getDb();
-  return (await db.getAllFromIndex('words', 'learnedDate')).map((w) => w.word.word);
+  return db.getAllFromIndex('words', 'learnedDate');
 }
 
-export async function saveNewWords(words: Word[], today: string): Promise<void> {
+/** 出題時要避開的字：已學過的，加上已經產生但還沒學的（例如預先準備好的明天內容）。 */
+export async function wordsToAvoid(): Promise<string[]> {
+  const db = await getDb();
+  const [learned, sessions] = await Promise.all([db.getAll('words'), db.getAll('daily_sessions')]);
+  const set = new Set(learned.map((w) => w.word.word));
+  for (const s of sessions) for (const w of s.content?.words ?? []) set.add(w.word);
+  return [...set];
+}
+
+/** 把今天學完的字加進圖鑑，並記錄答對或答錯。 */
+export async function saveLearnedWords(words: Word[], today: string, results: ItemResult[]): Promise<void> {
   const db = await getDb();
   const tx = db.transaction('words', 'readwrite');
   for (const w of words) {
     const key = w.word.toLowerCase().trim();
-    if (!(await tx.store.get(key))) await tx.store.put({ key, word: w, learnedDate: today, review: null });
+    const r = results.find((x) => x.kind === 'new' && x.ref.toLowerCase().trim() === key);
+    const existing = await tx.store.get(key);
+    const base: StoredWord = existing ?? { key, word: w, learnedDate: today, review: null, correct: 0, wrong: 0 };
+    await tx.store.put({
+      ...base,
+      correct: base.correct + (r?.correct ? 1 : 0),
+      wrong: base.wrong + (r && !r.correct ? 1 : 0),
+      // 答錯：從今天開始排 1、3、7 天複習
+      review: r && !r.correct ? startReview(today) : base.review,
+    });
   }
-  await tx.done;
-}
-
-/** 標成「不熟」或答錯：從今天開始排 1、3、7 天複習。 */
-export async function scheduleReview(word: string, today: string): Promise<void> {
-  const db = await getDb();
-  const tx = db.transaction('words', 'readwrite');
-  const row = await tx.store.get(word.toLowerCase().trim());
-  if (row) await tx.store.put({ ...row, review: startReview(today) });
   await tx.done;
 }
 
@@ -95,11 +119,19 @@ export async function dueWords(today: string): Promise<StoredWord[]> {
   return (await db.getAll('words')).filter((w) => isDue(w.review, today));
 }
 
+/** 複習題作答後：答對往下一階段，答錯從今天重新排。 */
 export async function recordReview(word: string, remembered: boolean, today: string): Promise<void> {
   const db = await getDb();
   const tx = db.transaction('words', 'readwrite');
   const row = await tx.store.get(word.toLowerCase().trim());
-  if (row) await tx.store.put({ ...row, review: afterReview(row.review ?? startReview(today), remembered, today) });
+  if (row) {
+    await tx.store.put({
+      ...row,
+      correct: row.correct + (remembered ? 1 : 0),
+      wrong: row.wrong + (remembered ? 0 : 1),
+      review: afterReview(row.review ?? startReview(today), remembered, today),
+    });
+  }
   await tx.done;
 }
 
@@ -119,21 +151,17 @@ export async function saveContent(date: string, content: DailyContent): Promise<
   const db = await getDb();
   const tx = db.transaction('daily_sessions', 'readwrite');
   const existing = await tx.store.get(date);
-  await tx.store.put(
-    existing
-      ? { ...existing, content }
-      : { date, content, answers: null, grade: null, score: null, completed: false },
-  );
+  await tx.store.put(existing ? { ...existing, content } : { date, content, results: null, xp: 0, completed: false });
   await tx.done;
 }
 
-/** 批改完成：存結果並把當天標成已完成。 */
-export async function completeSession(date: string, answers: Answers, grade: GradeResult, score: number): Promise<void> {
+/** 關卡完成：存結果並把當天標成已完成。 */
+export async function completeSession(date: string, results: ItemResult[], xp: number): Promise<void> {
   const db = await getDb();
   const tx = db.transaction('daily_sessions', 'readwrite');
   const existing = await tx.store.get(date);
   if (!existing) throw new Error(`找不到 ${date} 的學習內容`);
-  await tx.store.put({ ...existing, answers, grade, score, completed: true });
+  await tx.store.put({ ...existing, results, xp, completed: true });
   await tx.done;
 }
 

@@ -1,25 +1,31 @@
 // 週報與近期弱點的計算（純函式，方便測試）。
 import { addDays } from './dates';
-import type { DailyContent, GradeResult } from './schema';
+import type { DailyContent, ItemResult } from './schema';
 
 export interface SessionRecord {
   date: string;
   content: DailyContent | null;
-  grade: GradeResult | null;
-  score: number | null; // 答對題數
+  results: ItemResult[] | null;
+  xp: number;
   completed: boolean;
+}
+
+/** 答對率（0–100，四捨五入）；沒有題目回傳 null。 */
+export function accuracy(results: ItemResult[] | null): number | null {
+  if (!results || results.length === 0) return null;
+  return Math.round((results.filter((r) => r.correct).length / results.length) * 100);
 }
 
 /** 某段期間內答錯的文法點，依次數由多到少。 */
 export function wrongGrammarTopics(sessions: SessionRecord[], from: string, to: string): { topic: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const s of sessions) {
-    if (s.date < from || s.date > to || !s.content || !s.grade) continue;
-    for (const r of s.grade.results) {
-      if (r.correct) continue;
-      const q = s.content.questions.find((x) => x.id === r.id);
-      if (!q || q.type !== 'grammar') continue;
-      const topic = q.topic.trim().toLowerCase();
+    if (s.date < from || s.date > to || !s.content || !s.results) continue;
+    for (const r of s.results) {
+      if (r.correct || r.kind !== 'grammar') continue;
+      const g = s.content.grammar.find((x) => x.id === r.ref);
+      if (!g) continue;
+      const topic = g.topic.trim().toLowerCase();
       counts.set(topic, (counts.get(topic) ?? 0) + 1);
     }
   }
@@ -28,42 +34,50 @@ export function wrongGrammarTopics(sessions: SessionRecord[], from: string, to: 
     .sort((a, b) => b.count - a.count || a.topic.localeCompare(b.topic));
 }
 
-/** 近 7 天（不含今天）答錯的題型或文法點，給出題 AI 參考。 */
+/** 近 7 天（不含今天）答錯的文法點，給出題 AI 參考。 */
 export function weakPoints(sessions: SessionRecord[], today: string): string[] {
-  const from = addDays(today, -7);
-  const to = addDays(today, -1);
-  const topics = wrongGrammarTopics(sessions, from, to).map((t) => t.topic);
-  const readingWrong = sessions.some(
-    (s) =>
-      s.date >= from &&
-      s.date <= to &&
-      s.grade?.results.some((r) => !r.correct && s.content?.questions.find((q) => q.id === r.id)?.type === 'reading'),
-  );
-  if (readingWrong) topics.push('reading comprehension');
-  return topics;
+  return wrongGrammarTopics(sessions, addDays(today, -7), addDays(today, -1)).map((t) => t.topic);
+}
+
+export interface DayStat {
+  date: string;
+  completed: boolean;
+  xp: number;
+  accuracy: number | null;
 }
 
 export interface WeeklyReport {
   from: string;
   to: string;
+  days: DayStat[]; // 由舊到新，共 7 天
   studyDays: number;
-  averageScore: number | null; // 每天答對題數的平均，四捨五入到小數一位
+  weekXp: number;
+  averageAccuracy: number | null; // 有完成那幾天的平均答對率
+  newWords: number;
   topWrongTopics: { topic: string; count: number }[];
 }
 
 /** 本週 = 今天往回共 7 天。 */
 export function weeklyReport(sessions: SessionRecord[], today: string): WeeklyReport {
   const from = addDays(today, -6);
-  const inWeek = sessions.filter((s) => s.date >= from && s.date <= today && s.completed);
-  const scores = inWeek.map((s) => s.score).filter((x): x is number => x !== null);
-  const averageScore = scores.length
-    ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
-    : null;
+  const byDate = new Map(sessions.map((s) => [s.date, s]));
+  const days: DayStat[] = [];
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(from, i);
+    const s = byDate.get(date);
+    const done = !!s?.completed;
+    days.push({ date, completed: done, xp: done ? s!.xp : 0, accuracy: done ? accuracy(s!.results) : null });
+  }
+  const done = days.filter((d) => d.completed);
+  const accs = done.map((d) => d.accuracy).filter((a): a is number => a !== null);
   return {
     from,
     to: today,
-    studyDays: inWeek.length,
-    averageScore,
+    days,
+    studyDays: done.length,
+    weekXp: done.reduce((a, d) => a + d.xp, 0),
+    averageAccuracy: accs.length ? Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) : null,
+    newWords: done.reduce((a, d) => a + (byDate.get(d.date)?.content?.words.length ?? 0), 0),
     topWrongTopics: wrongGrammarTopics(sessions, from, today).slice(0, 3),
   };
 }

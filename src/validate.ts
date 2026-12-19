@@ -1,5 +1,5 @@
 // 檢查 AI 產生的每日內容是否符合 prompts/daily.md 的 <限制>。
-// 回傳錯誤訊息陣列；空陣列代表合格。
+// 只擋會讓 App 出錯或違反學習規則的問題；字數等「大約」的要求放寬檢查，避免一直重試。
 import { DailyContentSchema, type DailyContent } from './schema';
 
 export interface GenerateSettings {
@@ -19,7 +19,10 @@ export function countWords(text: string): number {
 export function wordForms(word: string): string[] {
   const w = word.toLowerCase().trim();
   const forms = new Set([w, `${w}s`, `${w}es`, `${w}ed`, `${w}d`, `${w}ing`, `${w}ly`, `${w}er`, `${w}est`]);
-  if (w.endsWith('e')) forms.add(`${w.slice(0, -1)}ing`);
+  if (w.endsWith('e')) {
+    forms.add(`${w.slice(0, -1)}ing`);
+    forms.add(`${w.slice(0, -1)}ion`);
+  }
   if (/[^aeiou]y$/.test(w)) {
     const stem = w.slice(0, -1);
     ['ies', 'ied', 'ier', 'iest', 'ily'].forEach((s) => forms.add(stem + s));
@@ -36,17 +39,30 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 文字中是否出現這個單字（或片語）的任一詞形。 */
-export function containsWord(text: string, word: string): boolean {
+function wordRegex(word: string): RegExp {
   const parts = word.toLowerCase().trim().split(/\s+/);
   if (parts.length > 1) {
     // 片語：只對第一個字套詞形變化，例如 "carry out" -> "carried out"
     const head = wordForms(parts[0]).map(escapeRe).join('|');
     const rest = parts.slice(1).map(escapeRe).join('\\s+');
-    return new RegExp(`\\b(?:${head})\\s+${rest}\\b`, 'i').test(text);
+    return new RegExp(`\\b(?:${head})\\s+${rest}\\b`, 'i');
   }
   const forms = wordForms(word).map(escapeRe).join('|');
-  return new RegExp(`\\b(?:${forms})\\b`, 'i').test(text);
+  return new RegExp(`\\b(?:${forms})\\b`, 'i');
+}
+
+/** 文字中這個單字（或片語）實際出現的樣子和位置，例如 "scrutinized"；沒出現回傳 null。 */
+export function findWordMatch(text: string, word: string): { form: string; index: number } | null {
+  const m = wordRegex(word).exec(text);
+  return m ? { form: m[0], index: m.index } : null;
+}
+
+export function findWordForm(text: string, word: string): string | null {
+  return findWordMatch(text, word)?.form ?? null;
+}
+
+export function containsWord(text: string, word: string): boolean {
+  return findWordForm(text, word) !== null;
 }
 
 /** 比對是否為已學過的字：不分大小寫，也不算詞形變化。 */
@@ -83,36 +99,26 @@ export function validateDailyContent(
   const seen = new Set<string>();
   for (const w of c.words) {
     const key = w.word.toLowerCase().trim();
+    if (!key) errors.push('有單字是空的');
     if (seen.has(key)) errors.push(`單字重複：${w.word}`);
     seen.add(key);
     if (isLearned(w.word, learnedWords)) errors.push(`已學過的單字：${w.word}`);
+    if (!w.meaning_zh.trim()) errors.push(`沒有中文意思：${w.word}`);
+    // 填空題要從例句挖掉這個字，所以例句一定要用到它
+    if (!containsWord(w.example, w.word)) errors.push(`例句沒有用到單字：${w.word}（${w.example}）`);
     const n = countWords(w.example);
-    if (n < 10 || n > 25) errors.push(`例句長度應為 10–25 字（${w.word}：${n} 字）`);
-    if (!containsWord(w.example, w.word)) errors.push(`例句沒有用到單字：${w.word}`);
+    if (n < 5 || n > 30) errors.push(`例句應為一句約 8–20 字的句子（${w.word}：${n} 字）`);
   }
 
-  // 短文
-  const articleCount = countWords(c.article.text);
-  if (articleCount < 150 || articleCount > 200) {
-    errors.push(`短文應為 150–200 字，實際 ${articleCount} 字`);
-  }
-  for (const w of c.words) {
-    if (!containsWord(c.article.text, w.word)) errors.push(`短文沒有出現單字：${w.word}`);
-  }
-
-  // 題目
-  if (c.questions.length !== 5) errors.push(`題目應為 5 題，實際 ${c.questions.length} 題`);
-  const grammar = c.questions.filter((q) => q.type === 'grammar').length;
-  const reading = c.questions.filter((q) => q.type === 'reading').length;
-  if (grammar !== 3 || reading !== 2) errors.push(`題型應為文法 3、閱讀 2，實際文法 ${grammar}、閱讀 ${reading}`);
+  // 文法題
+  if (c.grammar.length !== 2) errors.push(`文法題應為 2 題，實際 ${c.grammar.length} 題`);
   const ids = new Set<string>();
-  for (const q of c.questions) {
-    if (ids.has(q.id)) errors.push(`題號重複：${q.id}`);
-    ids.add(q.id);
-    if (q.options.length !== 4) errors.push(`${q.id} 應有 4 個選項，實際 ${q.options.length}`);
+  for (const g of c.grammar) {
+    if (ids.has(g.id)) errors.push(`題號重複：${g.id}`);
+    ids.add(g.id);
+    if (g.options.length !== 4) errors.push(`${g.id} 應有 4 個選項，實際 ${g.options.length}`);
   }
 
   if (errors.length > 0) return { ok: false, errors };
-  // 字數由程式計算，不採用 AI 自己數的 word_count
-  return { ok: true, content: { ...c, article: { ...c.article, word_count: articleCount } } };
+  return { ok: true, content: c };
 }

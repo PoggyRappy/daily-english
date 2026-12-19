@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { CollectionScreen } from './screens/CollectionScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { LessonScreen } from './screens/LessonScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
-import { StudyScreen } from './screens/StudyScreen';
 import { WeeklyScreen } from './screens/WeeklyScreen';
 
-export type Screen = 'home' | 'study' | 'weekly' | 'settings';
+export type Screen = 'home' | 'lesson' | 'weekly' | 'collection' | 'settings';
 
 /** Android Chrome 的「安裝 App」事件（標準型別裡沒有）。 */
 export interface InstallPromptEvent extends Event {
@@ -34,6 +35,7 @@ export function App() {
   }, [screen]);
 
   const go = (s: Screen) => {
+    window.scrollTo(0, 0);
     if (s === 'home' && history.state?.screen) history.back();
     else setScreen(s);
   };
@@ -41,14 +43,11 @@ export function App() {
   return (
     <main className="app">
       {screen === 'home' && (
-        <HomeScreen
-          onNavigate={go}
-          installEvent={installEvent}
-          onInstalled={() => setInstallEvent(null)}
-        />
+        <HomeScreen onNavigate={go} installEvent={installEvent} onInstalled={() => setInstallEvent(null)} />
       )}
-      {screen === 'study' && <StudyScreen onExit={() => go('home')} />}
+      {screen === 'lesson' && <LessonScreen onExit={() => go('home')} />}
       {screen === 'weekly' && <WeeklyScreen onExit={() => go('home')} />}
+      {screen === 'collection' && <CollectionScreen onExit={() => go('home')} />}
       {screen === 'settings' && <SettingsScreen onExit={() => go('home')} />}
     </main>
   );

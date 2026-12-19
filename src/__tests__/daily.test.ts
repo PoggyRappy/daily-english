@@ -1,9 +1,9 @@
 import { AiError, type ModelCaller } from '../ai/common';
-import { generateDaily, gradeAnswers } from '../daily';
+import { buildGenerateMessage, generateDaily } from '../daily';
 import { DEFAULT_SETTINGS } from '../validate';
 import { validContent } from '../__fixtures__/content';
 
-const input = { learnedWords: [], weakPoints: [], settings: DEFAULT_SETTINGS };
+const input = { learnedWords: ['apple'], weakPoints: ['present perfect'], settings: DEFAULT_SETTINGS };
 
 function fakeCaller(...replies: unknown[]): ModelCaller & { calls: number; messages: string[] } {
   const fn = (async (_schema: unknown, message: string) => {
@@ -17,6 +17,13 @@ function fakeCaller(...replies: unknown[]): ModelCaller & { calls: number; messa
 }
 
 const nineWords = () => ({ ...validContent(), words: validContent().words.slice(0, 9) });
+
+test('產生訊息附上已學單字、弱點與設定', () => {
+  const m = buildGenerateMessage(input);
+  expect(m).toContain('["apple"]');
+  expect(m).toContain('["present perfect"]');
+  expect(m).toContain('"words_per_day":10');
+});
 
 describe('generateDaily（不合格自動重試 1 次）', () => {
   test('第一次不合格、第二次合格 → 成功，共呼叫 2 次', async () => {
@@ -44,34 +51,5 @@ describe('generateDaily（不合格自動重試 1 次）', () => {
     const call = fakeCaller(nineWords(), nineWords(), validContent());
     await expect(generateDaily(call, input)).rejects.toThrow(AiError);
     expect(call.calls).toBe(2);
-  });
-
-  test('AI 回傳無法解析（null）也算不合格', async () => {
-    await expect(generateDaily(fakeCaller(null, null), input)).rejects.toThrow('AI 回傳內容無法解析');
-  });
-});
-
-describe('gradeAnswers（在本機批改，不呼叫 AI）', () => {
-  test('故意答錯 2 題：分數 3，錯題附解析', () => {
-    const content = validContent();
-    const { grade, score } = gradeAnswers(content, { Q1: 'B', Q2: 'C', Q3: 'A', Q4: 'B', Q5: 'B' });
-    expect(score).toBe(3);
-    expect(grade.score).toBe('3/5');
-    expect(grade.results.filter((r) => !r.correct).map((r) => r.id)).toEqual(['Q1', 'Q2']);
-    expect(grade.results[0].feedback_en).toBe(content.questions[0].explanation_en);
-  });
-
-  test('答錯題目裡出現的今日單字會排入複習', () => {
-    const content = validContent();
-    content.questions[0].question = 'Which word best completes: She is very ___ about details?';
-    content.questions[0].options = ['A. meticulous', 'B. candid', 'C. noisy', 'D. lazy'];
-    const { grade } = gradeAnswers(content, { Q1: 'C', Q2: 'A', Q3: 'A', Q4: 'B', Q5: 'B' });
-    expect(grade.review_words.sort()).toEqual(['candid', 'meticulous']);
-  });
-
-  test('全對時沒有要複習的字', () => {
-    const { grade, score } = gradeAnswers(validContent(), { Q1: 'A', Q2: 'A', Q3: 'A', Q4: 'B', Q5: 'B' });
-    expect(score).toBe(5);
-    expect(grade.review_words).toEqual([]);
   });
 });

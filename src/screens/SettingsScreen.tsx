@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keyFormatError, normalizeKey, PROVIDERS, testKey, type Provider } from '../ai/providers';
 import { getApiKey, loadSettings, saveSettings, setApiKey, type AppSettings } from '../db';
 import { googleCalendarUrl, parseTime } from '../reminder';
-import { Button, Header } from '../ui';
+import { Button, TopBar } from '../ui';
 
 export function SettingsScreen(props: { onExit: () => void }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -84,15 +84,14 @@ export function SettingsScreen(props: { onExit: () => void }) {
   }
 
   return (
-    <>
-      <Header title="設定" onBack={props.onExit} />
-      <section className="content">
+    <div className="page">
+      <TopBar title="設定" onBack={props.onExit} />
         {message && <p className="banner" role="status">{message}</p>}
         <div className="card">
           <h2>出題用的 AI 服務</h2>
           <div className="chips">
             {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
-              <button key={p} className={`chip ${settings.provider === p ? 'on' : ''}`} onClick={() => chooseProvider(p)}>
+              <button key={p} className={`pick ${settings.provider === p ? 'on' : ''}`} onClick={() => chooseProvider(p)}>
                 {PROVIDERS[p].label}
               </button>
             ))}
@@ -139,8 +138,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
           <Button onClick={addToCalendar}>📅 加到 Google 日曆（每天 {settings.reminderTime}）</Button>
         </div>
 
-        <p className="muted">學習紀錄只存在這個瀏覽器裡；清除瀏覽器資料或解除安裝會一起刪除。</p>
-      </section>
-    </>
+        <p className="banner info">學習紀錄只存在這個瀏覽器裡；清除瀏覽器資料或解除安裝會一起刪除。</p>
+    </div>
   );
 }
