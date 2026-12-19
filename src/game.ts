@@ -7,10 +7,14 @@ export const XP_PER_CORRECT = 10;
 export const XP_COMPLETE = 20;
 export const XP_PERFECT = 20;
 
+export const XP_WITH_HINT = 5;
+
+/** 經驗值：答對 10（用了提示只有 5）、完成 20，全部答對且沒用提示再加 20。 */
 export function xpForLesson(results: ItemResult[]): number {
-  const correct = results.filter((r) => r.correct).length;
-  const perfect = results.length > 0 && correct === results.length;
-  return correct * XP_PER_CORRECT + XP_COMPLETE + (perfect ? XP_PERFECT : 0);
+  const correct = results.filter((r) => r.correct);
+  const perfect = results.length > 0 && results.every((r) => r.correct && !r.hinted);
+  const points = correct.reduce((a, r) => a + (r.hinted ? XP_WITH_HINT : XP_PER_CORRECT), 0);
+  return points + XP_COMPLETE + (perfect ? XP_PERFECT : 0);
 }
 
 /** 第 n 級的起點經驗值：0、100、300、600、1000…（每級多 100）。 */
@@ -33,6 +37,18 @@ export function streak(completed: Set<string>, today: string): number {
     day = addDays(day, -1);
   }
   return n;
+}
+
+/** 難度 1–5 對應的 C1 單字比例。 */
+export const C1_BY_DIFFICULTY = [0, 0.3, 0.5, 0.7, 1];
+export const DIFFICULTY_NAMES = ['入門', '基礎', '標準', '進階', '挑戰'];
+
+/** 依這一關第一次作答的答對率調整難度：85% 以上升一級，未滿 60% 降一級。 */
+export function nextDifficulty(current: number, accuracy: number | null): number {
+  if (accuracy === null) return current;
+  if (accuracy >= 85) return Math.min(5, current + 1);
+  if (accuracy < 60) return Math.max(1, current - 1);
+  return current;
 }
 
 export type Mastery = 'mastered' | 'learning' | 'new';

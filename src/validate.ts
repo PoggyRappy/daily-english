@@ -5,6 +5,7 @@ import { DailyContentSchema, type DailyContent } from './schema';
 export interface GenerateSettings {
   wordsPerDay: number;
   c1Ratio: number;
+  difficulty?: number; // 1–5，影響單字和文法的難度
 }
 
 /** 每關的文法題數。 */
@@ -109,6 +110,10 @@ export function validateDailyContent(
     if (!w.meaning_zh.trim()) errors.push(`沒有中文意思：${w.word}`);
     // 填空題要從例句挖掉這個字，所以例句一定要用到它
     if (!containsWord(w.example, w.word)) errors.push(`例句沒有用到單字：${w.word}（${w.example}）`);
+    const ds = (w.distractors ?? []).map((d) => d.toLowerCase().trim());
+    if (ds.length !== 3) errors.push(`${w.word} 的 distractors 應為 3 個，實際 ${ds.length}`);
+    else if (new Set(ds).size !== 3 || ds.some((d) => !d || wordForms(key).includes(d)))
+      errors.push(`${w.word} 的 distractors 不能重複、不能是空的或單字本身（${w.distractors.join(', ')}）`);
     const n = countWords(w.example);
     if (n < 5 || n > 30) errors.push(`例句應為一句約 8–20 字的句子（${w.word}：${n} 字）`);
   }

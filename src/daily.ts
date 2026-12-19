@@ -16,6 +16,7 @@ export function buildGenerateMessage(input: GenerateInput): string {
     `<輸入 id="settings">${JSON.stringify({
       words_per_day: input.settings.wordsPerDay,
       c1_ratio: input.settings.c1Ratio,
+      difficulty: input.settings.difficulty ?? 3,
     })}</輸入>`,
   ].join('\n');
 }

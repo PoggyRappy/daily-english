@@ -245,22 +245,84 @@ function Trail(props: { doneCount: number }) {
   );
 }
 
-/** 原創的小探險家角色（背包、帽子），跑步時腳會擺動。 */
+/** 原創的小探險家角色（帽子、背包），用漸層和高光做出立體感；跑步時腳和手會擺動。 */
 function Explorer() {
+  const line = '#1b2a40';
   return (
-    <svg viewBox="0 0 64 80" width="56" height="70">
-      <ellipse cx="32" cy="76" rx="16" ry="4" fill="rgba(0,0,0,0.18)" className="shadow" />
+    <svg viewBox="0 0 64 84" width="74" height="97">
+      <defs>
+        <radialGradient id="ex-skin" cx="0.38" cy="0.35" r="0.75">
+          <stop offset="0" stopColor="#ffeedd" />
+          <stop offset="0.6" stopColor="#ffd2ad" />
+          <stop offset="1" stopColor="#e9a57c" />
+        </radialGradient>
+        <radialGradient id="ex-shirt" cx="0.35" cy="0.25" r="0.85">
+          <stop offset="0" stopColor="#ffb199" />
+          <stop offset="0.55" stopColor="#ff7a59" />
+          <stop offset="1" stopColor="#d8502f" />
+        </radialGradient>
+        <radialGradient id="ex-cap" cx="0.35" cy="0.3" r="0.8">
+          <stop offset="0" stopColor="#7cf0e2" />
+          <stop offset="0.55" stopColor="#12b5a5" />
+          <stop offset="1" stopColor="#08776d" />
+        </radialGradient>
+        <linearGradient id="ex-brim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#13a596" />
+          <stop offset="1" stopColor="#065e56" />
+        </linearGradient>
+        <linearGradient id="ex-pack" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffe08a" />
+          <stop offset="0.5" stopColor="#ffc83d" />
+          <stop offset="1" stopColor="#c98f00" />
+        </linearGradient>
+        <linearGradient id="ex-pants" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#3d5378" />
+          <stop offset="0.5" stopColor="#2a3c5c" />
+          <stop offset="1" stopColor="#1b2a40" />
+        </linearGradient>
+        <linearGradient id="ex-shoe" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#c9d3e0" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="80" rx="17" ry="4" fill="rgba(0,0,0,0.22)" />
       <g className="body">
-        <rect className="leg l" x="22" y="56" width="8" height="16" rx="4" fill="#23324a" />
-        <rect className="leg r" x="34" y="56" width="8" height="16" rx="4" fill="#23324a" />
-        <rect x="12" y="34" width="12" height="20" rx="5" fill="#e0a400" />
-        <rect x="18" y="32" width="28" height="28" rx="10" fill="#ff7a59" />
-        <rect className="arm" x="42" y="36" width="7" height="16" rx="3.5" fill="#ffd8b5" />
-        <circle cx="32" cy="22" r="14" fill="#ffd8b5" />
-        <path d="M17 20 a15 13 0 0 1 30 0 z" fill="#12b5a5" />
-        <rect x="30" y="16" width="22" height="5" rx="2.5" fill="#0b8c80" />
-        <circle cx="37" cy="24" r="2" fill="#23324a" />
-        <path d="M34 30 q3 2 6 0" stroke="#23324a" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        {/* 腳 */}
+        <g className="leg l">
+          <rect x="21.5" y="58" width="9" height="15" rx="4.5" fill="url(#ex-pants)" stroke={line} strokeWidth="1.2" />
+          <path d="M19 71.5 h12 a3.5 3.5 0 0 1 0 7 h-9 a4 4 0 0 1 -3 -7z" fill="url(#ex-shoe)" stroke={line} strokeWidth="1.2" />
+        </g>
+        <g className="leg r">
+          <rect x="33.5" y="58" width="9" height="15" rx="4.5" fill="url(#ex-pants)" stroke={line} strokeWidth="1.2" />
+          <path d="M33 71.5 h12 a3.5 3.5 0 0 1 0 7 h-9 a4 4 0 0 1 -3 -7z" fill="url(#ex-shoe)" stroke={line} strokeWidth="1.2" />
+        </g>
+        {/* 背包 */}
+        <rect x="9" y="35" width="15" height="22" rx="6" fill="url(#ex-pack)" stroke={line} strokeWidth="1.2" />
+        <rect x="11" y="44" width="10" height="7" rx="3" fill="#e0a400" stroke={line} strokeWidth="1" />
+        <ellipse cx="14" cy="39" rx="3" ry="1.8" fill="#fff" opacity="0.6" />
+        {/* 身體 */}
+        <path d="M18 44 q0 -12 14 -12 q14 0 14 12 v10 q0 7 -7 7 h-14 q-7 0 -7 -7z" fill="url(#ex-shirt)" stroke={line} strokeWidth="1.2" />
+        <path d="M26 33 l6 6 l6 -6" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
+        <path d="M21 41 q1 -5 5 -7" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.45" />
+        <path d="M24 33.5 L17 52" stroke="#9c6b00" strokeWidth="2.4" strokeLinecap="round" />
+        {/* 手 */}
+        <g className="arm">
+          <rect x="42" y="37" width="7.5" height="15" rx="3.75" fill="url(#ex-shirt)" stroke={line} strokeWidth="1.2" />
+          <circle cx="45.8" cy="53" r="3.6" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
+        </g>
+        {/* 頭 */}
+        <circle cx="21.5" cy="24" r="3.4" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
+        <circle cx="33" cy="22" r="13.5" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
+        <ellipse cx="40" cy="29" rx="3" ry="1.8" fill="#ff8f8f" opacity="0.55" />
+        <ellipse cx="37.5" cy="24.2" rx="2.1" ry="2.7" fill={line} />
+        <circle cx="38.3" cy="23.2" r="0.9" fill="#fff" />
+        <path d="M36 31 q2.6 1.8 5.2 -0.3" stroke={line} strokeWidth="1.5" fill="none" strokeLinecap="round" />
+        {/* 帽子 */}
+        <path d="M19.2 19.5 a14 12.5 0 0 1 27.6 0 q0 1.5 -1.5 1.5 h-24.6 q-1.5 0 -1.5 -1.5z" fill="url(#ex-cap)" stroke={line} strokeWidth="1.2" />
+        <path d="M38 15.8 h14 a2.5 2.5 0 0 1 0 5 h-14z" fill="url(#ex-brim)" stroke={line} strokeWidth="1.2" />
+        <path d="M24 13 q4 -4.5 10 -4.5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.6" />
+        <circle cx="33" cy="7.6" r="2" fill="#ffc83d" stroke={line} strokeWidth="1" />
+        <rect x="21" y="17" width="5" height="3" rx="1.5" fill="#ffc83d" opacity="0.9" />
       </g>
     </svg>
   );

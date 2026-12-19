@@ -74,6 +74,12 @@ test('一天可以玩很多關：關卡編號遞增，還沒玩的那關就是�
   expect((await allSessions()).map((s) => s.date)).toEqual([today, today]);
 });
 
+test('舊設定只有 C1 比例：換成最接近的難度', async () => {
+  const db = await getDb();
+  await db.put('kv', { wordsPerDay: 10, c1Ratio: 0.7, reminderTime: '21:00', provider: 'gemini' }, 'settings');
+  expect(await loadSettings()).toMatchObject({ difficulty: 4, c1Ratio: 0.7, autoDifficulty: true });
+});
+
 test('從第 2 版升級：舊的每日紀錄依日期轉成第 1、2… 關', async () => {
   await resetDbForTests();
   const { openDB } = await import('idb');
@@ -103,9 +109,14 @@ test('標記有問題、設定與金鑰', async () => {
   expect(flags.map((f) => f.kind)).toEqual(['grammar', 'word']);
   expect(flags[1].snippet).toHaveLength(200);
 
-  expect(await loadSettings()).toEqual({ wordsPerDay: 10, c1Ratio: 0.5, reminderTime: '21:00', provider: 'gemini' });
-  await saveSettings({ wordsPerDay: 8, c1Ratio: 0.3, reminderTime: '20:30', provider: 'claude' });
-  expect(await loadSettings()).toEqual({ wordsPerDay: 8, c1Ratio: 0.3, reminderTime: '20:30', provider: 'claude' });
+  expect(await loadSettings()).toEqual({
+    wordsPerDay: 10, c1Ratio: 0.5, reminderTime: '21:00', provider: 'gemini', difficulty: 3, autoDifficulty: true,
+  });
+  await saveSettings({ wordsPerDay: 8, c1Ratio: 0, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false });
+  // C1 比例跟著難度走
+  expect(await loadSettings()).toEqual({
+    wordsPerDay: 8, c1Ratio: 0.3, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false,
+  });
 
   await setApiKey('gemini', '  AIza-test  ');
   expect(await getApiKey('gemini')).toBe('AIza-test');

@@ -23,6 +23,7 @@ test('產生訊息附上已學單字、弱點與設定', () => {
   expect(m).toContain('["apple"]');
   expect(m).toContain('["present perfect"]');
   expect(m).toContain('"words_per_day":10');
+  expect(m).toContain('"difficulty":3');
 });
 
 describe('generateDaily（不合格自動重試 1 次）', () => {

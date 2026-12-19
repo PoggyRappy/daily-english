@@ -240,7 +240,8 @@ input:focus { outline: none; border-color: var(--teal); }
 }
 .runner svg { display: block; overflow: visible; }
 .runner.left svg { transform: scaleX(-1); }
-.runner .body { animation: idle 1.6s ease-in-out infinite; transform-origin: 32px 72px; }
+.runner .body { animation: idle 1.6s ease-in-out infinite; transform-origin: 32px 76px; }
+.runner svg { filter: drop-shadow(0 3px 2px rgba(27, 42, 64, 0.25)); }
 .runner.running .body { animation: hop 0.32s ease-in-out infinite; }
 .runner .leg { transform-box: fill-box; transform-origin: 50% 10%; }
 .runner.running .leg.l { animation: swing 0.32s ease-in-out infinite; }
@@ -265,3 +266,19 @@ input:focus { outline: none; border-color: var(--teal); }
 .dex-row .badge { font-size: 1.1rem; flex: none; }
 .dex-row.mastered { border-left-color: var(--gold); background: linear-gradient(90deg, #fff6d6, #fff 70%); }
 .dex-row.learning { border-left-color: var(--sky); }
+.toggle { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; font-size: 0.9rem; margin: 10px 0 14px; cursor: pointer; }
+.toggle input { width: 20px; height: 20px; accent-color: var(--teal); flex: none; margin-top: 1px; }
+
+/* 提示與重播 */
+.footer-row { display: flex; gap: 10px; }
+.footer-row .btn { flex: 1; }
+.footer-row .hint-btn { flex: 0 0 auto; width: auto; padding-left: 16px; padding-right: 16px; }
+.hint-text { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: #fff8e1; color: #7a5a00; font-weight: 800; font-size: 0.9rem; }
+.opt.gone { opacity: 0.25; text-decoration: line-through; box-shadow: none; }
+.fb-head { display: flex; align-items: center; gap: 10px; }
+.fb-head h3 { flex: 1; margin: 0; }
+.replay { display: flex; gap: 6px; }
+.speak.wide { width: auto; border-radius: 999px; padding: 0 12px; font-size: 0.85rem; font-weight: 800; }
+.difficulty-note { width: 100%; text-align: center; font-weight: 800; border-radius: 16px; padding: 10px; background: #fff; box-shadow: var(--shadow); }
+.difficulty-note.up { background: #e6f7f5; color: var(--teal-dark); }
+.difficulty-note.down { background: #e8f4ff; color: var(--sky-dark); }

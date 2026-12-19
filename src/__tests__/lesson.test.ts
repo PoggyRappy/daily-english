@@ -1,4 +1,18 @@
-import { BLANK, blankSentence, buildLesson, checkAnswer, interleave, pickDistractors, retryExercise, stripLetter } from '../lesson';
+import {
+  BLANK,
+  blankSentence,
+  buildLesson,
+  checkAnswer,
+  hintState,
+  inflect,
+  inflectionOf,
+  interleave,
+  maxHints,
+  pickDistractors,
+  retryExercise,
+  sentenceWithAnswer,
+  stripLetter,
+} from '../lesson';
 import { validContent } from '../__fixtures__/content';
 
 // 固定的亂數，讓結果可重現
@@ -67,6 +81,22 @@ describe('buildLesson', () => {
     }
   });
 
+  test('每題的錯誤選項各自獨立：用這個字自己的 distractors，不拿其他題的答案', () => {
+    for (const e of exercises.filter((x) => x.word && x.options)) {
+      const others = e.options!.filter((o) => o !== e.answer).map((o) => o.toLowerCase());
+      expect(others.every((o) => o.startsWith(e.word!.word.toLowerCase()))).toBe(true); // 夾具的 distractors 是「單字+x/y/z」
+    }
+  });
+
+  test('舊資料沒有 distractors 時，改用同一關的其他字', () => {
+    const old = c.words.map(({ distractors: _d, ...w }) => w) as typeof c.words;
+    const ex = buildLesson(old, [], [], seeded());
+    for (const e of ex) {
+      expect(e.options).toHaveLength(4);
+      expect(new Set(e.options).size).toBe(4);
+    }
+  });
+
   test('填空題的題目有空格、答案不會出現在題目裡', () => {
     const cloze = exercises.find((e) => e.type === 'cloze')!;
     expect(cloze.prompt).toContain(BLANK);
@@ -94,6 +124,51 @@ test('答錯重練：單字題改成拼字，不分大小寫、接受原形或�
   expect(ex.id).toBe(`${first.id}:retry`);
   expect(checkAnswer(ex, ' PRAGMATIC ')).toBe(true);
   expect(checkAnswer(ex, 'pragmatik')).toBe(false);
+});
+
+describe('提示', () => {
+  const c = validContent();
+  const ex = buildLesson(c.words, c.grammar, [], seeded());
+  const choice = ex.find((e) => e.type === 'cloze' || e.type === 'zh2en')!;
+  const grammar = ex.find((e) => e.type === 'grammar')!;
+
+  test('選擇題：第 1 次給第一個字母，第 2 次刪掉 2 個錯誤選項（不會刪到答案）', () => {
+    expect(hintState(choice, 0)).toEqual({ text: null, firstLetter: null, hidden: [], spellPrefix: null });
+    expect(hintState(choice, 1)).toMatchObject({ firstLetter: choice.answer[0], hidden: [] });
+    const h2 = hintState(choice, 2);
+    expect(h2.hidden).toHaveLength(2);
+    expect(h2.hidden).not.toContain(choice.answer);
+    expect(maxHints(choice)).toBe(2);
+  });
+
+  test('文法題：第 1 次給考點', () => {
+    expect(hintState(grammar, 1).text).toContain(grammar.grammar!.topic);
+    expect(sentenceWithAnswer(grammar)).not.toContain('___');
+  });
+
+  test('拼字題：每次多填一個字母，最後一個字母留給自己', () => {
+    const spell = retryExercise(choice, seeded());
+    expect(spell.hint).not.toContain(spell.answer[0] + '_'); // 題目本身不再直接給第一個字母
+    expect(hintState(spell, 1).spellPrefix).toBe(spell.answer.slice(0, 1));
+    expect(hintState(spell, 3).spellPrefix).toBe(spell.answer.slice(0, 3));
+    expect(maxHints(spell)).toBe(spell.answer.length - 1);
+    expect(hintState(spell, 99).spellPrefix).toBe(spell.answer.slice(0, -1));
+  });
+});
+
+test('錯誤選項套用和答案相同的詞形變化', () => {
+  expect(inflectionOf('scrutinize', 'scrutinized')).toBe('ed');
+  expect(inflectionOf('mitigate', 'mitigating')).toBe('ing');
+  expect(inflectionOf('apply', 'applies')).toBe('s');
+  expect(inflectionOf('candid', 'candid')).toBe('');
+  expect(inflect('overlook', 'ed')).toBe('overlooked');
+  expect(inflect('authorize', 'ed')).toBe('authorized');
+  expect(inflect('deny', 'ed')).toBe('denied');
+  expect(inflect('postpone', 'ing')).toBe('postponing');
+  expect(inflect('agree', 'ing')).toBe('agreeing');
+  expect(inflect('approach', 's')).toBe('approaches');
+  expect(inflect('easy', 'ly')).toBe('easily');
+  expect(inflect('give up', 'ed')).toBe('give up');
 });
 
 test('stripLetter', () => {

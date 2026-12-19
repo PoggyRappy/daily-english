@@ -16,6 +16,7 @@ export function validContent(): DailyContent {
       definition_en: `definition of ${w}`,
       example: `The manager said the new plan was quite ${w} for the whole team.`,
       example_zh: `經理說新計畫對整個團隊來說相當${i}。`,
+      distractors: [`${w}x`, `${w}y`, `${w}z`],
     })),
     grammar: [1, 2, 3, 4].map((n) => ({
       id: `G${n}`,

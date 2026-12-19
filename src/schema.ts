@@ -9,6 +9,7 @@ export const WordSchema = z.object({
   definition_en: z.string(),
   example: z.string(),
   example_zh: z.string(),
+  distractors: z.array(z.string()), // 這個字專用的 3 個錯誤選項（舊資料可能沒有）
 });
 
 export const GrammarSchema = z.object({
@@ -40,4 +41,5 @@ export interface ItemResult {
   ref: string; // 單字或文法題 id
   type: ExerciseType;
   correct: boolean;
+  hinted?: boolean; // 作答前用過提示
 }

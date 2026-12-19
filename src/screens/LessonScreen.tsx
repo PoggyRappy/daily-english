@@ -2,9 +2,28 @@
 // 一天可以玩很多關，每完成一關都有經驗值。
 import { useEffect, useMemo, useState } from 'react';
 import { todayKey } from '../dates';
-import { allSessions, completeLesson, dueWords, recordReview, saveLearnedWords, type Session } from '../db';
-import { levelInfo, streak, xpForLesson } from '../game';
-import { BLANK, buildLesson, checkAnswer, retryExercise, type Exercise } from '../lesson';
+import {
+  allSessions,
+  completeLesson,
+  dueWords,
+  loadSettings,
+  recordReview,
+  saveLearnedWords,
+  saveSettings,
+  type Session,
+} from '../db';
+import { DIFFICULTY_NAMES, levelInfo, nextDifficulty, streak, xpForLesson } from '../game';
+import {
+  BLANK,
+  buildLesson,
+  checkAnswer,
+  hintState,
+  maxHints,
+  retryExercise,
+  sentenceWithAnswer,
+  type Exercise,
+  type HintState,
+} from '../lesson';
 import { ensureNextLesson } from '../prepare';
 import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
@@ -19,6 +38,7 @@ interface Summary {
   levelBefore: number;
   levelAfter: number;
   wrongWords: string[];
+  difficulty: { from: number; to: number } | null; // 自動調整難度時才有
 }
 
 export function LessonScreen(props: { onExit: () => void; onAgain: () => void }) {
@@ -29,6 +49,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   const [results, setResults] = useState<Map<string, ItemResult>>(new Map());
   const [choice, setChoice] = useState('');
   const [feedback, setFeedback] = useState<{ correct: boolean } | null>(null);
+  const [hints, setHints] = useState(0); // 這一題按了幾次提示
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -63,6 +84,14 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     await saveLearnedWords(lesson!.content!.words, today, list);
     for (const r of list.filter((x) => x.kind === 'review')) await recordReview(r.ref, r.correct, today);
     await completeLesson(lesson!.id, today, list, xp);
+    // 自動調整難度：要在準備下一關之前存好，下一關才會套用
+    const settings = await loadSettings();
+    let difficulty: Summary['difficulty'] = null;
+    if (settings.autoDifficulty) {
+      const to = nextDifficulty(settings.difficulty, accuracy(list));
+      if (to !== settings.difficulty) await saveSettings({ ...settings, difficulty: to });
+      difficulty = { from: settings.difficulty, to };
+    }
     const done = new Set([...before.map((s) => s.date), today]);
     setSummary({
       lessonNo: lesson!.id,
@@ -73,6 +102,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       levelBefore: levelInfo(xpBefore).level,
       levelAfter: levelInfo(xpBefore + xp).level,
       wrongWords: list.filter((r) => !r.correct && r.kind !== 'grammar').map((r) => r.ref),
+      difficulty,
     });
     // 先把下一關準備好，想再玩一關就不用等
     ensureNextLesson().catch(() => {});
@@ -81,6 +111,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   function next() {
     setChoice('');
     setFeedback(null);
+    setHints(0);
     window.scrollTo(0, 0);
     if (pos + 1 < queue.length) setPos(pos + 1);
     else void finish(results);
@@ -91,10 +122,18 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     setFeedback({ correct });
     if (correct) speakAnswer(ex);
     if (!retry && !results.has(ex.id)) {
-      setResults(new Map(results).set(ex.id, { kind: ex.kind, ref: ex.ref, type: ex.type, correct }));
+      setResults(new Map(results).set(ex.id, { kind: ex.kind, ref: ex.ref, type: ex.type, correct, hinted: hints > 0 }));
       // 答錯的題目排到最後再練一次（不影響分數）
       if (!correct) setQueue([...queue, retryExercise(ex)]);
     }
+  }
+
+  function takeHint(ex: Exercise) {
+    const level = Math.min(hints + 1, maxHints(ex));
+    setHints(level);
+    const h = hintState(ex, level);
+    if (h.spellPrefix !== null) setChoice(h.spellPrefix);
+    else if (h.hidden.includes(choice)) setChoice('');
   }
 
   const exit = () => {
@@ -147,6 +186,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
           retry={isRetry}
           choice={choice}
           locked={!!feedback}
+          hint={hintState(step, hints)}
           onChoice={setChoice}
           onSubmit={(v) => check(step, v, isRetry)}
         />
@@ -155,7 +195,15 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       {feedback ? (
         <Feedback ex={step} correct={feedback.correct} date={today} onNext={next} />
       ) : (
-        <div className="footer">
+        <div className="footer footer-row">
+          <button
+            className="btn secondary hint-btn"
+            disabled={hints >= maxHints(step)}
+            onClick={() => takeHint(step)}
+            aria-label="提示"
+          >
+            💡 提示{hints > 0 ? ` ${hints}/${maxHints(step)}` : ''}
+          </button>
           <Button disabled={!choice.trim()} onClick={() => check(step, choice, isRetry)}>
             檢查
           </Button>
@@ -176,14 +224,15 @@ const TITLES: Record<Exercise['type'], string> = {
   grammar: '選出正確的文法',
 };
 
-function Prompt(props: { text: string }) {
+function Prompt(props: { text: string; firstLetter?: string | null }) {
   const parts = props.text.split(BLANK);
+  const fill = props.firstLetter ? `${props.firstLetter}…` : '?';
   return (
     <div className="prompt" lang="en">
       {parts.map((p, i) => (
         <span key={i}>
           {p}
-          {i < parts.length - 1 && <span className="blank">&nbsp;?&nbsp;</span>}
+          {i < parts.length - 1 && <span className="blank">&nbsp;{fill}&nbsp;</span>}
         </span>
       ))}
     </div>
@@ -195,6 +244,7 @@ function ExerciseView(props: {
   retry: boolean;
   choice: string;
   locked: boolean;
+  hint: HintState;
   onChoice: (v: string) => void;
   onSubmit: (v: string) => void;
 }) {
@@ -213,10 +263,11 @@ function ExerciseView(props: {
           </>
         ) : (
           <>
-            <Prompt text={ex.prompt} />
+            <Prompt text={ex.prompt} firstLetter={props.hint.firstLetter} />
             {ex.hint && <p className="muted">{ex.hint}</p>}
           </>
         )}
+        {props.hint.text && !props.locked && <p className="hint-text">💡 {props.hint.text}</p>}
       </div>
       {ex.type === 'spell' ? (
         <input
@@ -243,8 +294,15 @@ function ExerciseView(props: {
               if (o === ex.answer) cls = 'right';
               else if (o === props.choice) cls = 'wrong';
             } else if (o === props.choice) cls = 'sel';
+            const gone = !props.locked && props.hint.hidden.includes(o);
             return (
-              <button key={o} lang="en" className={`opt ${cls}`} disabled={props.locked} onClick={() => props.onChoice(o)}>
+              <button
+                key={o}
+                lang="en"
+                className={`opt ${cls} ${gone ? 'gone' : ''}`}
+                disabled={props.locked || gone}
+                onClick={() => props.onChoice(o)}
+              >
                 {o}
               </button>
             );
@@ -260,7 +318,19 @@ function Feedback(props: { ex: Exercise; correct: boolean; date: string; onNext:
   const praise = useMemo(() => ['太棒了！', '答對了！', '好厲害！', '完全正確！'][Math.floor(Math.random() * 4)], []);
   return (
     <div className={`footer slide-up ${correct ? 'right' : 'wrong'}`} role="status">
-      <h3>{correct ? `🎉 ${praise}` : '😵 差一點！'}</h3>
+      <div className="fb-head">
+        <h3>{correct ? `🎉 ${praise}` : '😵 差一點！'}</h3>
+        <div className="replay">
+          {ex.word && (
+            <button className="speak" onClick={() => speak(ex.word!.word)} aria-label="再聽一次單字">
+              🔊
+            </button>
+          )}
+          <button className="speak wide" onClick={() => speak(sentenceWithAnswer(ex))} aria-label="再聽一次句子">
+            🔊 句子
+          </button>
+        </div>
+      </div>
       {!correct && (
         <p>
           正確答案：<b lang="en">{ex.answer}</b>
@@ -324,6 +394,15 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
           </div>
         </div>
         {s.levelAfter > s.levelBefore && <div className="levelup">⬆️ 升級了！現在是 Lv.{s.levelAfter}</div>}
+        {s.difficulty && (
+          <div className={`difficulty-note ${s.difficulty.to > s.difficulty.from ? 'up' : s.difficulty.to < s.difficulty.from ? 'down' : ''}`}>
+            {s.difficulty.to > s.difficulty.from
+              ? `📈 表現很好！下一關難度提升到 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`
+              : s.difficulty.to < s.difficulty.from
+                ? `📉 下一關難度調整為 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}），先打穩基礎`
+                : `🎯 下一關維持難度 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`}
+          </div>
+        )}
         {s.wrongWords.length > 0 && (
           <div className="card" style={{ width: '100%', textAlign: 'left' }}>
             <h2>排入複習的單字</h2>

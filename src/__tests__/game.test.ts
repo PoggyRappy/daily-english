@@ -1,4 +1,4 @@
-import { levelInfo, mastery, streak, xpForLesson } from '../game';
+import { levelInfo, mastery, nextDifficulty, streak, xpForLesson } from '../game';
 import type { ItemResult } from '../schema';
 
 const r = (correct: boolean): ItemResult => ({ kind: 'new', ref: 'x', type: 'cloze', correct });
@@ -6,6 +6,21 @@ const r = (correct: boolean): ItemResult => ({ kind: 'new', ref: 'x', type: 'clo
 test('經驗值：答對 10、完成 20、全對再加 20', () => {
   expect(xpForLesson([r(true), r(false), r(true)])).toBe(40);
   expect(xpForLesson([r(true), r(true)])).toBe(60);
+});
+
+test('用了提示答對只有 5 XP，也拿不到全對獎勵', () => {
+  const hinted: ItemResult = { ...r(true), hinted: true };
+  expect(xpForLesson([r(true), hinted])).toBe(10 + 5 + 20);
+});
+
+test('自動難度：85% 以上升級、未滿 60% 降級，在 1–5 之間', () => {
+  expect(nextDifficulty(3, 85)).toBe(4);
+  expect(nextDifficulty(3, 84)).toBe(3);
+  expect(nextDifficulty(3, 60)).toBe(3);
+  expect(nextDifficulty(3, 59)).toBe(2);
+  expect(nextDifficulty(5, 100)).toBe(5);
+  expect(nextDifficulty(1, 0)).toBe(1);
+  expect(nextDifficulty(3, null)).toBe(3);
 });
 
 test('等級：0、100、300、600 為各級起點', () => {

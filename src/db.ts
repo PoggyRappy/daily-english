@@ -4,6 +4,7 @@ import { isProvider, normalizeKey, type Provider } from './ai/providers';
 import type { DailyContent, ItemResult, Word } from './schema';
 import { afterReview, isDue, startReview, type ReviewState } from './srs';
 import type { SessionRecord } from './stats';
+import { C1_BY_DIFFICULTY } from './game';
 import { DEFAULT_SETTINGS, type GenerateSettings } from './validate';
 
 export interface StoredWord {
@@ -206,16 +207,41 @@ export async function listFlags(): Promise<Flag[]> {
 export interface AppSettings extends GenerateSettings {
   reminderTime: string; // "HH:MM"
   provider: Provider; // 出題用的 AI 服務
+  difficulty: number; // 1–5；c1Ratio 跟著它走
+  autoDifficulty: boolean; // 依答對率自動調整難度
 }
 
-export const DEFAULT_APP_SETTINGS: AppSettings = { ...DEFAULT_SETTINGS, reminderTime: '21:00', provider: 'gemini' };
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  reminderTime: '21:00',
+  provider: 'gemini',
+  difficulty: 3,
+  autoDifficulty: true,
+};
+
+/** 舊設定只有 C1 比例：換成最接近的難度。 */
+function difficultyFromRatio(r: number): number {
+  let best = 0;
+  C1_BY_DIFFICULTY.forEach((v, i) => {
+    if (Math.abs(v - r) < Math.abs(C1_BY_DIFFICULTY[best] - r)) best = i;
+  });
+  return best + 1;
+}
 
 export async function loadSettings(): Promise<AppSettings> {
   const db = await getDb();
   const s = ((await db.get('kv', 'settings')) ?? {}) as Partial<AppSettings>;
+  const difficulty =
+    typeof s.difficulty === 'number' && s.difficulty >= 1 && s.difficulty <= 5
+      ? Math.round(s.difficulty)
+      : typeof s.c1Ratio === 'number'
+        ? difficultyFromRatio(s.c1Ratio)
+        : DEFAULT_APP_SETTINGS.difficulty;
   return {
     wordsPerDay: typeof s.wordsPerDay === 'number' ? s.wordsPerDay : DEFAULT_APP_SETTINGS.wordsPerDay,
-    c1Ratio: typeof s.c1Ratio === 'number' ? s.c1Ratio : DEFAULT_APP_SETTINGS.c1Ratio,
+    c1Ratio: C1_BY_DIFFICULTY[difficulty - 1],
+    difficulty,
+    autoDifficulty: typeof s.autoDifficulty === 'boolean' ? s.autoDifficulty : DEFAULT_APP_SETTINGS.autoDifficulty,
     reminderTime: typeof s.reminderTime === 'string' ? s.reminderTime : DEFAULT_APP_SETTINGS.reminderTime,
     provider: isProvider(s.provider) ? s.provider : DEFAULT_APP_SETTINGS.provider,
   };
@@ -223,7 +249,7 @@ export async function loadSettings(): Promise<AppSettings> {
 
 export async function saveSettings(s: AppSettings): Promise<void> {
   const db = await getDb();
-  await db.put('kv', { ...s }, 'settings');
+  await db.put('kv', { ...s, c1Ratio: C1_BY_DIFFICULTY[s.difficulty - 1] }, 'settings');
 }
 
 /** API 金鑰只存在本機 IndexedDB，不寫進原始碼、不上傳。 */

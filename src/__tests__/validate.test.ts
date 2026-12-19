@@ -49,6 +49,16 @@ describe('validateDailyContent', () => {
     expect(validateDailyContent(d, []).ok).toBe(false);
   });
 
+  test('distractors 數量不對、重複或是單字本身會被拒絕', () => {
+    const c = validContent();
+    c.words[0].distractors = ['a', 'b'];
+    c.words[1].distractors = ['dup', 'dup', 'c'];
+    c.words[2].distractors = ['pragmatic', 'x', 'y'];
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.filter((e) => e.includes('distractors'))).toHaveLength(3);
+  });
+
   test('C1 比例錯誤會被拒絕', () => {
     const c = validContent();
     c.words[0].cefr = 'C1';
