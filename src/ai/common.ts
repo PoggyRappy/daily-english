@@ -42,20 +42,31 @@ export async function postJsonWithRetry(opts: PostOptions): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Response;
+    // 先取出來再呼叫：寫成 opts.fetchImpl(...) 時，瀏覽器的 fetch 會因為 this 不是 window
+    // 而丟出 "Illegal invocation"（測試用的假 fetch 不會），請求根本送不出去。
+    const doFetch = opts.fetchImpl;
     try {
-      res = await opts.fetchImpl(opts.url, {
+      res = await doFetch(opts.url, {
         method: 'POST',
         headers: opts.headers,
         body: opts.body,
         signal: controller.signal,
       });
-    } catch {
+    } catch (e) {
       clearTimeout(timer);
+      const detail = e instanceof Error ? e.message : String(e);
+      // 金鑰夾帶中文字、全形空白或換行時，瀏覽器在送出前就會拒絕，重試也沒用
+      if (/header|ISO-8859|non ISO|code point/i.test(detail)) {
+        throw new AiError('API 金鑰格式不正確（可能夾帶中文字或空白），請到設定頁重新貼上。');
+      }
+      if (controller.signal.aborted) {
+        throw new AiError(`${opts.serviceName} 超過 ${Math.round(timeoutMs / 1000)} 秒沒有回應，請稍後再試一次。`);
+      }
       if (attempt < maxRetries) {
         await sleep(1000 * 2 ** attempt);
         continue;
       }
-      throw new AiError(`連不上 ${opts.serviceName}，請檢查網路。`);
+      throw new AiError(`連不上 ${opts.serviceName}，請檢查網路。（${detail}）`);
     }
     clearTimeout(timer);
 

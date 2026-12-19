@@ -44,3 +44,16 @@ export function createGeminiCaller(apiKey: string, fetchImpl: typeof fetch = fet
     return parseJsonText(schema, extractText(data));
   };
 }
+
+/** 用很短的請求確認金鑰和模型可以用；失敗會丟出中文的 AiError。 */
+export async function testGeminiKey(apiKey: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJsonWithRetry({
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    serviceName: 'Gemini API',
+    fetchImpl,
+    timeoutMs: 60_000,
+    maxRetries: 0,
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }] }),
+  });
+}

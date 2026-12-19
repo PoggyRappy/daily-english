@@ -119,3 +119,48 @@ describe('Claude（Messages API）', () => {
 test('沒有金鑰時提示到設定頁輸入', () => {
   expect(() => createCaller('gemini', null)).toThrow('還沒設定 Google Gemini（免費） 的 API 金鑰');
 });
+
+describe('連線錯誤要說出真正的原因', () => {
+  test('金鑰夾帶中文 → 瀏覽器拒絕送出 → 提示金鑰格式，不重試', async () => {
+    const m = vi.fn().mockRejectedValue(new TypeError("Failed to execute 'fetch': String contains non ISO-8859-1 code point."));
+    await expect(createGeminiCaller('金鑰', asFetch(m))(DailyContentSchema, 'x', 'low')).rejects.toThrow('金鑰格式不正確');
+    expect(m).toHaveBeenCalledTimes(1);
+  });
+
+  test('超過時間沒回應 → 提示逾時，不重試', async () => {
+    const m = vi.fn().mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    );
+    const done = expect(createGeminiCaller('k', asFetch(m))(DailyContentSchema, 'x', 'low')).rejects.toThrow('沒有回應');
+    await vi.advanceTimersByTimeAsync(181_000);
+    await done;
+    expect(m).toHaveBeenCalledTimes(1);
+  });
+
+  test('真的連不上 → 重試 2 次後提示網路，並附上原始錯誤', async () => {
+    const m = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    const done = expect(createGeminiCaller('k', asFetch(m))(DailyContentSchema, 'x', 'low')).rejects.toThrow('請檢查網路。（Failed to fetch）');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(m).toHaveBeenCalledTimes(3);
+  });
+});
+
+test('金鑰整理：去掉空白換行，擋下中文或全形字元', async () => {
+  const { normalizeKey, keyFormatError } = await import('../ai/providers');
+  expect(normalizeKey(' AIza abc\n123 ')).toBe('AIzaabc123');
+  expect(keyFormatError('AIzaabc123')).toBeNull();
+  expect(keyFormatError('AIza＿abc')).not.toBeNull();
+  expect(keyFormatError('金鑰')).not.toBeNull();
+});
+
+test('像瀏覽器的 fetch 一樣檢查 this：不能當成別的物件的方法呼叫', async () => {
+  const body = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(validContent()) }] } }] };
+  function browserLikeFetch(this: unknown): Promise<Response> {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    return Promise.resolve(jsonResponse(200, body));
+  }
+  const out = await createGeminiCaller('k', browserLikeFetch as unknown as typeof fetch)(DailyContentSchema, 'x', 'low');
+  expect(out?.words).toHaveLength(10);
+});

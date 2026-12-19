@@ -1,7 +1,7 @@
 // 可選的 AI 服務。預設 Gemini（有免費方案）。
-import { createClaudeCaller } from './claude';
+import { createClaudeCaller, testClaudeKey } from './claude';
 import { AiError, type ModelCaller } from './common';
-import { createGeminiCaller } from './gemini';
+import { createGeminiCaller, testGeminiKey } from './gemini';
 
 export type Provider = 'gemini' | 'claude';
 
@@ -22,7 +22,23 @@ export function isProvider(v: unknown): v is Provider {
   return v === 'gemini' || v === 'claude';
 }
 
+/** 去掉複製時夾帶的空白和換行。 */
+export function normalizeKey(raw: string): string {
+  return raw.replace(/\s+/g, '');
+}
+
+/** 金鑰只會是英數字和少數符號；有中文或全形字元代表貼錯了。 */
+export function keyFormatError(key: string): string | null {
+  if (!key) return null;
+  if (!/^[\x21-\x7e]+$/.test(key)) return '金鑰裡有中文字或全形字元，請重新複製貼上。';
+  return null;
+}
+
 export function createCaller(provider: Provider, apiKey: string | null): ModelCaller {
   if (!apiKey) throw new AiError(`還沒設定 ${PROVIDERS[provider].label} 的 API 金鑰，請到設定頁輸入。`);
   return provider === 'gemini' ? createGeminiCaller(apiKey) : createClaudeCaller(apiKey);
+}
+
+export function testKey(provider: Provider, apiKey: string): Promise<void> {
+  return provider === 'gemini' ? testGeminiKey(apiKey) : testClaudeKey(apiKey);
 }

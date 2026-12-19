@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PROVIDERS, type Provider } from '../ai/providers';
+import { keyFormatError, normalizeKey, PROVIDERS, testKey, type Provider } from '../ai/providers';
 import { getApiKey, loadSettings, saveSettings, setApiKey, type AppSettings } from '../db';
 import { googleCalendarUrl, parseTime } from '../reminder';
 import { Button, Header } from '../ui';
@@ -10,6 +10,11 @@ export function SettingsScreen(props: { onExit: () => void }) {
   const [hasKey, setHasKey] = useState(false);
   const [time, setTime] = useState('');
   const [message, setMessage] = useState('');
+  const [testing, setTesting] = useState(false);
+  const say = (m: string) => {
+    setMessage(m);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     (async () => {
@@ -33,21 +38,42 @@ export function SettingsScreen(props: { onExit: () => void }) {
   }
 
   async function saveKey() {
-    await setApiKey(settings!.provider, keyInput);
-    setHasKey(!!keyInput.trim());
+    const key = normalizeKey(keyInput);
+    const formatError = keyFormatError(key);
+    if (formatError) {
+      say(formatError);
+      return;
+    }
+    await setApiKey(settings!.provider, key);
+    setHasKey(!!key);
     setKeyInput('');
-    setMessage(keyInput.trim() ? '金鑰已儲存在這支手機上。' : '金鑰已刪除。');
+    say(key ? '金鑰已儲存在這支手機上。可以按「測試金鑰」確認能不能用。' : '金鑰已刪除。');
+  }
+
+  async function runTest() {
+    const key = await getApiKey(settings!.provider);
+    if (!key) return;
+    setTesting(true);
+    say('測試中…');
+    try {
+      await testKey(settings!.provider, key);
+      say('✓ 金鑰可以用，可以開始今日學習了。');
+    } catch (e) {
+      say(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setTesting(false);
+    }
   }
 
   async function saveTime() {
     if (!parseTime(time)) {
-      setMessage('時間格式請用 HH:MM，例如 21:00。');
+      say('時間格式請用 HH:MM，例如 21:00。');
       return;
     }
     const next = { ...settings!, reminderTime: time };
     await saveSettings(next);
     setSettings(next);
-    setMessage(`提醒時間改為 ${time}。如果已經加過 Google 日曆，記得也到日曆裡改時間。`);
+    say(`提醒時間改為 ${time}。如果已經加過 Google 日曆，記得也到日曆裡改時間。`);
   }
 
   function addToCalendar() {
@@ -61,6 +87,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
     <>
       <Header title="設定" onBack={props.onExit} />
       <section className="content">
+        {message && <p className="banner" role="status">{message}</p>}
         <div className="card">
           <h2>出題用的 AI 服務</h2>
           <div className="chips">
@@ -92,7 +119,12 @@ export function SettingsScreen(props: { onExit: () => void }) {
           <Button onClick={saveKey} disabled={!keyInput.trim() && !hasKey}>
             {keyInput.trim() ? '儲存金鑰' : '刪除金鑰'}
           </Button>
-          <p className="muted">金鑰只存在這支手機的瀏覽器裡，不會上傳到任何地方。</p>
+          {hasKey && (
+            <Button variant="secondary" onClick={runTest} disabled={testing}>
+              {testing ? '測試中…' : '測試金鑰'}
+            </Button>
+          )}
+          <p className="muted">金鑰只存在這支手機的瀏覽器裡，只會送給你選的 AI 服務。</p>
         </div>
 
         <div className="card">
@@ -107,7 +139,6 @@ export function SettingsScreen(props: { onExit: () => void }) {
           <Button onClick={addToCalendar}>📅 加到 Google 日曆（每天 {settings.reminderTime}）</Button>
         </div>
 
-        {message && <p className="banner">{message}</p>}
         <p className="muted">學習紀錄只存在這個瀏覽器裡；清除瀏覽器資料或解除安裝會一起刪除。</p>
       </section>
     </>

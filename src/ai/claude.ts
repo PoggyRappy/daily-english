@@ -45,3 +45,26 @@ export function createClaudeCaller(apiKey: string, fetchImpl: typeof fetch = fet
     return parseJsonText(schema, text);
   };
 }
+
+/** 用很短的請求確認金鑰和模型可以用；失敗會丟出中文的 AiError。 */
+export async function testClaudeKey(apiKey: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await postJsonWithRetry({
+    url: 'https://api.anthropic.com/v1/messages',
+    serviceName: 'Claude API',
+    fetchImpl,
+    timeoutMs: 60_000,
+    maxRetries: 0,
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2026-10-21',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 1024,
+      output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: 'Reply with OK.' }],
+    }),
+  });
+}

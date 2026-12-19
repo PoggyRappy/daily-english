@@ -1,6 +1,6 @@
 // 本地資料庫（瀏覽器的 IndexedDB）。資料只存在這支手機的這個瀏覽器裡。
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { isProvider, type Provider } from './ai/providers';
+import { isProvider, normalizeKey, type Provider } from './ai/providers';
 import type { Answers, DailyContent, GradeResult, Word } from './schema';
 import { afterReview, isDue, startReview, type ReviewState } from './srs';
 import type { SessionRecord } from './stats';
@@ -183,6 +183,7 @@ export async function getApiKey(provider: Provider): Promise<string | null> {
 
 export async function setApiKey(provider: Provider, key: string): Promise<void> {
   const db = await getDb();
-  if (key.trim()) await db.put('kv', key.trim(), `apiKey:${provider}`);
+  const k = normalizeKey(key);
+  if (k) await db.put('kv', k, `apiKey:${provider}`);
   else await db.delete('kv', `apiKey:${provider}`);
 }
