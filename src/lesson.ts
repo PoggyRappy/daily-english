@@ -1,7 +1,7 @@
 // 用一關的內容組出 Duolingo 式的題目：新字、複習字和文法題隨機打散，文法題平均穿插在中間。
 // 新字不先給答案：題目本身附中文提示，答完再看完整解釋；答錯的題目最後會改成拼字題再練一次。
 // 題目全部由程式組出，AI 只負責單字資料，所以產生得快、題型也能自由變化。
-import type { ExerciseType, Grammar, Word } from './schema';
+import type { ExerciseType, Grammar, LessonTheme, Word } from './schema';
 import { findWordMatch } from './validate';
 
 export const BLANK = '_____';
@@ -16,6 +16,11 @@ export interface Exercise {
   options?: string[]; // 選擇題的選項；拼字題沒有
   answer: string; // 正確答案（選項文字或拼法）
   accept?: string[]; // 拼字題可接受的寫法（小寫）
+  alts?: string[]; // 拼字題：也算對的近義詞（小寫）
+  near?: { word: string; reason_zh: string }[]; // 拼字題：意思相近但不適合這個情境的字
+  sentence?: string; // 完整句子（念出來、答完顯示用）
+  sentenceZh?: string;
+  theme?: string; // 主題標籤，例如「🎄 聖誕節」
   word?: Word;
   grammar?: Grammar;
 }
@@ -108,16 +113,23 @@ function wordExercise(word: Word, type: ExerciseType, kind: 'new' | 'review', po
   const id = `${kind}:${word.word}`;
   const distractors = distractorWords(word, pool, rng);
 
-  if (type === 'spell' && blank && !word.word.trim().includes(' ')) {
+  // 拼字題用另一個句子（fill），和選擇題的例句沒有關聯；舊資料沒有 fill 才退回例句
+  const fillBlank = word.fill ? blankSentence(word.fill.sentence, word.word) : null;
+  const spellBlank = fillBlank ?? blank;
+  if (type === 'spell' && spellBlank && !word.word.trim().includes(' ')) {
     return {
       id,
       kind,
       type,
       ref: word.word,
-      prompt: blank.sentence,
-      hint: `${word.meaning_zh}（${blank.form.length} 個字母）`,
-      answer: blank.form,
-      accept: [blank.form.toLowerCase(), word.word.toLowerCase()],
+      prompt: spellBlank.sentence,
+      hint: `${word.meaning_zh}（${spellBlank.form.length} 個字母）`,
+      answer: spellBlank.form,
+      accept: [spellBlank.form.toLowerCase(), word.word.toLowerCase()],
+      alts: fillBlank ? word.fill!.accepted.map((a) => a.toLowerCase().trim()).filter(Boolean) : [],
+      near: fillBlank ? word.fill!.near : [],
+      sentence: fillBlank ? word.fill!.sentence : word.example,
+      sentenceZh: fillBlank ? word.fill!.sentence_zh : word.example_zh,
       word,
     };
   }
@@ -149,8 +161,8 @@ function wordExercise(word: Word, type: ExerciseType, kind: 'new' | 'review', po
   };
 }
 
-/** 新字還沒看過答案，只出有提示的選擇題；複習字可以出拼字。 */
-const NEW_TYPES: ExerciseType[] = ['cloze', 'zh2en'];
+/** 新字大多出選擇題，約每 3 個出 1 題拼字（有中文、字母數和提示可以用）；複習字三種輪流。 */
+const NEW_TYPES: ExerciseType[] = ['cloze', 'zh2en', 'spell'];
 const REVIEW_TYPES: ExerciseType[] = ['spell', 'cloze', 'zh2en'];
 
 function grammarExercise(g: Grammar): Exercise {
@@ -191,16 +203,36 @@ export function interleave<T>(items: T[], inserts: T[], rng: Rng): T[] {
   return out;
 }
 
-export function buildLesson(words: Word[], grammar: Grammar[], due: Word[], rng: Rng = Math.random): Exercise[] {
+/**
+ * 每個字在一輪裡只出一題（答錯的再練一次除外），所以拼字題不會出現剛在選擇題看過的答案。
+ * themes 是這一輪的主題，用來在題目上標出「🎄 聖誕節」之類的標籤。
+ */
+export function buildLesson(
+  words: Word[],
+  grammar: Grammar[],
+  due: Word[],
+  rng: Rng = Math.random,
+  themes: LessonTheme[] = [],
+): Exercise[] {
   const pool = [...words, ...due];
+  const tag = (w: Word) => {
+    const t = themes.find((x) => x.id === w.theme);
+    return t ? `${t.emoji} ${t.zh}` : undefined;
+  };
   const reviewEx = shuffle(due, rng).map((w, i) => wordExercise(w, REVIEW_TYPES[i % REVIEW_TYPES.length], 'review', pool, rng));
-  const newEx = shuffle(words, rng).map((w, i) => wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng));
+  const newEx = shuffle(words, rng).map((w, i) => ({
+    ...wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng),
+    theme: tag(w),
+  }));
   return interleave(shuffle([...reviewEx, ...newEx], rng), shuffle(grammar, rng).map(grammarExercise), rng);
 }
 
-/** 答錯後排到最後再練一次：單字題改成拼字（剛看過答案），文法題原題再做。 */
+/** 答錯後排到最後再練一次：同一種題型重出（選項重新洗牌），文法題原題再做。 */
 export function retryExercise(ex: Exercise, rng: Rng = Math.random): Exercise {
-  const retry = ex.word && ex.type !== 'spell' ? wordExercise(ex.word, 'spell', ex.kind as 'new' | 'review', [ex.word], rng) : ex;
+  const retry =
+    ex.word && ex.type !== 'spell'
+      ? { ...ex, options: ex.options ? shuffle(ex.options, rng) : undefined }
+      : ex;
   return { ...retry, id: `${ex.id}:retry`, kind: ex.kind };
 }
 
@@ -242,13 +274,63 @@ export function hintState(ex: Exercise, level: number): HintState {
 /** 念出答案用的句子：文法題把空格換成正確答案。 */
 export function sentenceWithAnswer(ex: Exercise): string {
   if (ex.grammar) return ex.grammar.question.replace(/_{2,}/, ex.answer);
-  return ex.word?.example ?? ex.answer;
+  return ex.sentence ?? ex.word?.example ?? ex.answer;
+}
+
+/** 英式、美式拼法統一成同一種，比對時兩種都算對（colour/color、organise/organize、centre/center…）。 */
+export function spellingKey(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/our(s|ed|ing|able|ite|ites)?$/, 'or$1')
+    .replace(/is(e|es|ed|ing|ation|ations)$/, 'iz$1')
+    .replace(/ys(e|es|ed|ing)$/, 'yz$1')
+    .replace(/([^aeiou])re(s|d)?$/, '$1er$2')
+    .replace(/ll(ed|ing|er|ers)$/, 'l$1')
+    .replace(/ogue(s)?$/, 'og$1')
+    .replace(/ence$/, 'ense');
+}
+
+/** 兩個字的編輯距離（拼錯一個字母算 1）。 */
+export function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+export type SpellVerdict =
+  | { verdict: 'correct'; note?: string } // 對了（可能附上英式拼法的說明）
+  | { verdict: 'accepted'; note: string } // 近義詞也算對，附上標準答案
+  | { verdict: 'near'; note: string } // 意思相近但不適合這個情境，可以再試一次
+  | { verdict: 'typo'; note: string } // 拼錯一個字母，可以再試一次
+  | { verdict: 'wrong' };
+
+/**
+ * 判斷拼字題。typoUsed：這題已經提醒過一次拼錯，再錯就算錯。
+ */
+export function judgeSpelling(ex: Exercise, input: string, typoUsed = false): SpellVerdict {
+  const v = input.trim().toLowerCase();
+  if (!v) return { verdict: 'wrong' };
+  const accept = ex.accept ?? [ex.answer.toLowerCase()];
+  if (accept.includes(v)) return { verdict: 'correct' };
+  if (accept.some((a) => spellingKey(a) === spellingKey(v)))
+    return { verdict: 'correct', note: `拼法也對！這裡用英式拼法：${ex.answer}` };
+  if ((ex.alts ?? []).some((a) => a === v || spellingKey(a) === spellingKey(v)))
+    return { verdict: 'accepted', note: `「${input.trim()}」放在這裡也可以！這題要練的字是 ${ex.answer}` };
+  const near = (ex.near ?? []).find((n) => n.word.toLowerCase().trim() === v || spellingKey(n.word) === spellingKey(v));
+  if (near) return { verdict: 'near', note: `「${input.trim()}」在這個情境不太適合：${near.reason_zh}` };
+  if (!typoUsed && ex.answer.length >= 5 && editDistance(v, ex.answer.toLowerCase()) === 1)
+    return { verdict: 'typo', note: '差一個字母就對了！再檢查一下拼字。' };
+  return { verdict: 'wrong' };
 }
 
 export function checkAnswer(ex: Exercise, input: string): boolean {
   if (ex.type === 'spell') {
-    const v = input.trim().toLowerCase();
-    return (ex.accept ?? [ex.answer.toLowerCase()]).includes(v);
+    const r = judgeSpelling(ex, input, true);
+    return r.verdict === 'correct' || r.verdict === 'accepted';
   }
   return input === ex.answer;
 }

@@ -26,7 +26,7 @@ test('JSON Schema 有 enum、required，物件都不允許多餘欄位', () => {
   expect(s.$schema).toBeUndefined();
   expect(s.required).toEqual(['words', 'grammar']);
   expect(s.additionalProperties).toBe(false);
-  expect(s.properties.words.items.properties.cefr.enum).toEqual(['B2', 'C1']);
+  expect(s.properties.words.items.properties.cefr.enum).toEqual(['B1', 'B2', 'C1', 'C2']);
   expect(s.properties.words.items.additionalProperties).toBe(false);
   expect(s.properties.grammar.items.additionalProperties).toBe(false);
 });

@@ -1,17 +1,20 @@
 // 檢查 AI 產生的每日內容是否符合 prompts/daily.md 的 <限制>。
 // 只擋會讓 App 出錯或違反學習規則的問題；字數等「大約」的要求放寬檢查，避免一直重試。
-import { DailyContentSchema, type DailyContent } from './schema';
+import { CEFR, DailyContentSchema, type DailyContent } from './schema';
+import { levelCounts } from './game';
+import type { ThemePick } from './themes';
 
 export interface GenerateSettings {
   wordsPerDay: number;
-  c1Ratio: number;
-  difficulty?: number; // 1–5，影響單字和文法的難度
+  c1Ratio?: number; // 舊欄位，已不使用
+  difficulty?: number; // 1–5，對應 IELTS 分數，決定單字程度比例和文法難度
+  themes?: ThemePick[]; // 這一輪要混入的主題單字
 }
 
 /** 每關的文法題數。 */
 export const GRAMMAR_COUNT = 4;
 
-export const DEFAULT_SETTINGS: GenerateSettings = { wordsPerDay: 10, c1Ratio: 0.5 };
+export const DEFAULT_SETTINGS: GenerateSettings = { wordsPerDay: 10, difficulty: 3 };
 
 const TOKEN_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g; // 英文字或數字各算 1 字
 
@@ -95,10 +98,21 @@ export function validateDailyContent(
   if (c.words.length !== settings.wordsPerDay) {
     errors.push(`單字數應為 ${settings.wordsPerDay}，實際 ${c.words.length}`);
   }
-  const expectedC1 = Math.round(settings.wordsPerDay * settings.c1Ratio);
-  const actualC1 = c.words.filter((w) => w.cefr === 'C1').length;
-  if (c.words.length === settings.wordsPerDay && actualC1 !== expectedC1) {
-    errors.push(`C1 單字數應為 ${expectedC1}，實際 ${actualC1}`);
+  if (c.words.length === settings.wordsPerDay) {
+    const want = levelCounts(settings.wordsPerDay, settings.difficulty ?? 3);
+    for (const lv of CEFR) {
+      const got = c.words.filter((w) => w.cefr === lv).length;
+      if (got !== (want[lv] ?? 0)) errors.push(`${lv} 單字數應為 ${want[lv] ?? 0}，實際 ${got}`);
+    }
+  }
+  // 主題單字：每個主題的字數要剛好，theme 只能是空字串或給定的 id
+  const themes = settings.themes ?? [];
+  for (const t of themes) {
+    const got = c.words.filter((w) => w.theme === t.id).length;
+    if (got !== t.count) errors.push(`主題「${t.id}」的單字應為 ${t.count} 個，實際 ${got}`);
+  }
+  for (const w of c.words) {
+    if (w.theme && !themes.some((t) => t.id === w.theme)) errors.push(`${w.word} 的 theme 應為空字串或 ${themes.map((t) => t.id).join('/') || '（空）'}`);
   }
   const seen = new Set<string>();
   for (const w of c.words) {
@@ -116,6 +130,23 @@ export function validateDailyContent(
       errors.push(`${w.word} 的 distractors 不能重複、不能是空的或單字本身（${w.distractors.join(', ')}）`);
     const n = countWords(w.example);
     if (n < 5 || n > 30) errors.push(`例句應為一句約 8–20 字的句子（${w.word}：${n} 字）`);
+    // 拼字題用的獨立句子
+    const f = w.fill;
+    if (!containsWord(f.sentence, w.word)) errors.push(`fill.sentence 沒有用到單字：${w.word}（${f.sentence}）`);
+    else if (f.sentence.trim().toLowerCase() === w.example.trim().toLowerCase())
+      errors.push(`${w.word} 的 fill.sentence 要和 example 不同`);
+    const fn = countWords(f.sentence);
+    if (fn < 5 || fn > 30) errors.push(`fill.sentence 應為一句約 8–20 字的句子（${w.word}：${fn} 字）`);
+    const forms = wordForms(key);
+    const acc = f.accepted.map((a) => a.toLowerCase().trim());
+    if (acc.length > 3 || acc.some((a) => !a || forms.includes(a)))
+      errors.push(`${w.word} 的 fill.accepted 最多 3 個，不能是空的或單字本身（${f.accepted.join(', ')}）`);
+    if (f.near.length < 1 || f.near.length > 3) errors.push(`${w.word} 的 fill.near 應為 1–3 個，實際 ${f.near.length}`);
+    for (const m of f.near) {
+      const nw = m.word.toLowerCase().trim();
+      if (!nw || forms.includes(nw) || acc.includes(nw) || !m.reason_zh.trim())
+        errors.push(`${w.word} 的 fill.near 不能是空的、單字本身或 accepted 裡的字，且要有 reason_zh（${m.word}）`);
+    }
   }
 
   // 文法題

@@ -132,6 +132,12 @@ export function HomeScreen(props: {
           <>
             <h2>{doneToday ? '下一輪題目準備好了，再挑戰一次！' : '今天的題目準備好了'}</h2>
             <p className="muted">
+              {(next!.content!.themes ?? []).length > 0 && (
+                <>
+                  本輪主題 {next!.content!.themes!.map((t) => `${t.emoji} ${t.zh}`).join('、')}
+                  <br />
+                </>
+              )}
               {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法
               {data.due > 0 ? `・${data.due} 個複習` : ''}・每答對一題 +10 XP
             </p>

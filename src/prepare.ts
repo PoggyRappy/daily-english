@@ -6,6 +6,7 @@ import { generateDaily } from './daily';
 import { todayKey } from './dates';
 import { addLesson, allSessions, getApiKey, loadSettings, pendingLesson, wordsToAvoid, type Session } from './db';
 import { weakPoints } from './stats';
+import { pickThemes } from './themes';
 
 let inflight: Promise<Session> | null = null;
 const listeners = new Set<() => void>();
@@ -27,12 +28,13 @@ export function ensureNextLesson(): Promise<Session> {
     const today = todayKey();
     const [avoid, sessions, settings] = await Promise.all([wordsToAvoid(), allSessions(), loadSettings()]);
     const key = await getApiKey(settings.provider);
+    const themes = pickThemes(today, settings.wordsPerDay);
     const content = await generateDaily(createCaller(settings.provider, key), {
       learnedWords: avoid,
       weakPoints: weakPoints(sessions, today),
-      settings,
+      settings: { ...settings, themes },
     });
-    return addLesson(content, today);
+    return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today);
   })();
   inflight = p;
   listeners.forEach((fn) => fn());

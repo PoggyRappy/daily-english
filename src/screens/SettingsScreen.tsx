@@ -13,7 +13,7 @@ import {
 } from '../db';
 import { todayKey } from '../dates';
 import { fx, setFxPrefs } from '../fx';
-import { C1_BY_DIFFICULTY, DIFFICULTY_NAMES } from '../game';
+import { C1_BY_DIFFICULTY, DIFFICULTY_NAMES, levelCounts } from '../game';
 import { googleCalendarUrl, parseTime } from '../reminder';
 import { Button, TopBar } from '../ui';
 
@@ -239,14 +239,18 @@ export function SettingsScreen(props: { onExit: () => void }) {
                 <button
                   key={name}
                   className={`pick ${settings.difficulty === i + 1 ? 'on' : ''}`}
-                  onClick={() => update({ difficulty: i + 1, c1Ratio: C1_BY_DIFFICULTY[i] }, `難度改為 ${i + 1}（${name}），下一份新題目開始套用。`)}
+                  onClick={() => update({ difficulty: i + 1, c1Ratio: C1_BY_DIFFICULTY[i] }, `難度改為 ${name}，下一份新題目開始套用。`)}
                 >
-                  {i + 1} {name}
+                  {name}
                 </button>
               ))}
             </div>
             <p className="muted">
-              難度 {settings.difficulty}：C1 單字約 {Math.round(C1_BY_DIFFICULTY[settings.difficulty - 1] * 100)}%，文法也會跟著變難。
+              目標 {DIFFICULTY_NAMES[settings.difficulty - 1]}：每輪單字{' '}
+              {Object.entries(levelCounts(settings.wordsPerDay, settings.difficulty))
+                .map(([lv, n]) => `${lv} ${n} 個`)
+                .join('、')}
+              ，文法也會跟著變難。（IELTS 5 約等於 CEFR B1、6–6.5 約 B2、7–8 約 C1、8.5 以上約 C2）
             </p>
             <label className="toggle">
               <input

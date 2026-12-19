@@ -17,6 +17,7 @@ import {
   BLANK,
   buildLesson,
   checkAnswer,
+  judgeSpelling,
   hintState,
   maxHints,
   retryExercise,
@@ -49,7 +50,9 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   const [pos, setPos] = useState(0);
   const [results, setResults] = useState<Map<string, ItemResult>>(new Map());
   const [choice, setChoice] = useState('');
-  const [feedback, setFeedback] = useState<{ correct: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ correct: boolean; note?: string } | null>(null);
+  const [tryNote, setTryNote] = useState<{ text: string; n: number } | null>(null); // 拼字題：近似字或拼錯一個字母的提醒
+  const [typoUsed, setTypoUsed] = useState(false);
   const [hints, setHints] = useState(0); // 這一題按了幾次提示
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -64,7 +67,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
         const due = (await dueWords(today)).map((w) => w.word);
         if (cancelled) return;
         setLesson(l);
-        setQueue(buildLesson(l.content!.words, l.content!.grammar, due));
+        setQueue(buildLesson(l.content!.words, l.content!.grammar, due, Math.random, l.content!.themes ?? []));
         setPos(0);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -114,6 +117,8 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   function next() {
     setChoice('');
     setFeedback(null);
+    setTryNote(null);
+    setTypoUsed(false);
     setHints(0);
     window.scrollTo(0, 0);
     if (pos + 1 < queue.length) setPos(pos + 1);
@@ -121,8 +126,22 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   }
 
   function check(ex: Exercise, value: string, retry: boolean) {
-    const correct = checkAnswer(ex, value);
-    setFeedback({ correct });
+    let correct: boolean;
+    let note: string | undefined;
+    if (ex.type === 'spell') {
+      const r = judgeSpelling(ex, value, typoUsed);
+      if (r.verdict === 'near' || r.verdict === 'typo') {
+        // 不算錯：說明為什麼不適合，讓使用者再想一次
+        if (r.verdict === 'typo') setTypoUsed(true);
+        setTryNote({ text: r.note, n: (tryNote?.n ?? 0) + 1 });
+        fx('hint');
+        return;
+      }
+      correct = r.verdict !== 'wrong';
+      note = r.verdict === 'wrong' ? undefined : r.note;
+    } else correct = checkAnswer(ex, value);
+    setTryNote(null);
+    setFeedback({ correct, note });
     fx(correct ? 'right' : 'wrong');
     if (correct) speakAnswer(ex);
     if (!retry && !results.has(ex.id)) {
@@ -196,13 +215,14 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
           locked={!!feedback}
           hint={hintState(step, hints)}
           hintCount={hints}
+          tryNote={feedback ? null : tryNote}
           onChoice={setChoice}
           onSubmit={(v) => check(step, v, isRetry)}
         />
       </div>
 
       {feedback ? (
-        <Feedback ex={step} correct={feedback.correct} date={today} onNext={next} />
+        <Feedback ex={step} correct={feedback.correct} note={feedback.note} date={today} onNext={next} />
       ) : (
         <div className="footer footer-row">
           <button
@@ -270,6 +290,7 @@ function ExerciseView(props: {
   locked: boolean;
   hint: HintState;
   hintCount: number;
+  tryNote: { text: string; n: number } | null;
   onChoice: (v: string) => void;
   onSubmit: (v: string) => void;
 }) {
@@ -278,7 +299,10 @@ function ExerciseView(props: {
   const tagClass = ex.kind === 'review' ? 'review' : ex.kind === 'grammar' ? 'grammar' : '';
   return (
     <>
-      <span className={`tag ${tagClass}`}>{tag}</span>
+      <div className="tag-row">
+        <span className={`tag ${tagClass}`}>{tag}</span>
+        {ex.theme && <span className="tag theme">{ex.theme}</span>}
+      </div>
       <h2 className="q-title">{TITLES[ex.type]}</h2>
       <div className="card">
         {ex.type === 'zh2en' ? (
@@ -295,6 +319,11 @@ function ExerciseView(props: {
         {props.hint.text && !props.locked && (
           <p key={props.hintCount} className="hint-text">
             💡 {props.hint.text}
+          </p>
+        )}
+        {props.tryNote && (
+          <p key={`t${props.tryNote.n}`} className="try-note" role="status">
+            🤔 {props.tryNote.text}
           </p>
         )}
       </div>
@@ -342,7 +371,7 @@ function ExerciseView(props: {
   );
 }
 
-function Feedback(props: { ex: Exercise; correct: boolean; date: string; onNext: () => void }) {
+function Feedback(props: { ex: Exercise; correct: boolean; note?: string; date: string; onNext: () => void }) {
   const { ex, correct } = props;
   const praise = useMemo(() => ['太棒了！', '答對了！', '好厲害！', '完全正確！'][Math.floor(Math.random() * 4)], []);
   return (
@@ -360,6 +389,7 @@ function Feedback(props: { ex: Exercise; correct: boolean; date: string; onNext:
           </button>
         </div>
       </div>
+      {props.note && <p className="fb-note">{props.note}</p>}
       {!correct && (
         <p>
           正確答案：<b lang="en">{ex.answer}</b>
@@ -371,10 +401,15 @@ function Feedback(props: { ex: Exercise; correct: boolean; date: string; onNext:
             <b lang="en">{ex.word.word}</b>（{ex.word.pos}）{ex.word.meaning_zh}
           </p>
           <p className="muted">
-            <span lang="en">{ex.word.example}</span>
+            <span lang="en">{ex.sentence ?? ex.word.example}</span>
             <br />
-            {ex.word.example_zh}
+            {ex.sentenceZh ?? ex.word.example_zh}
           </p>
+          {ex.type === 'spell' && (ex.alts?.length ?? 0) > 0 && (
+            <p className="muted">
+              也可以用：<span lang="en">{ex.alts!.join('、')}</span>
+            </p>
+          )}
         </>
       )}
       {ex.grammar && (

@@ -1,5 +1,6 @@
 // 每日內容的產生（呼叫 AI）。
 import { AiError, type ModelCaller } from './ai/common';
+import { IELTS_BANDS, levelCounts } from './game';
 import { DailyContentSchema, type DailyContent } from './schema';
 import { validateDailyContent, type GenerateSettings } from './validate';
 
@@ -10,14 +11,19 @@ export interface GenerateInput {
 }
 
 export function buildGenerateMessage(input: GenerateInput): string {
+  const difficulty = Math.min(5, Math.max(1, Math.round(input.settings.difficulty ?? 3)));
   return [
     `<輸入 id="learned_words">${JSON.stringify(input.learnedWords)}</輸入>`,
     `<輸入 id="weak_points">${JSON.stringify(input.weakPoints)}</輸入>`,
     `<輸入 id="settings">${JSON.stringify({
       words_per_day: input.settings.wordsPerDay,
-      c1_ratio: input.settings.c1Ratio,
-      difficulty: input.settings.difficulty ?? 3,
+      difficulty: difficulty,
+      ielts_band: IELTS_BANDS[difficulty - 1],
+      cefr_counts: levelCounts(input.settings.wordsPerDay, difficulty),
     })}</輸入>`,
+    `<輸入 id="themes">${JSON.stringify(
+      (input.settings.themes ?? []).map((t) => ({ id: t.id, topic: t.topic, count: t.count })),
+    )}</輸入>`,
   ].join('\n');
 }
 

@@ -1,3 +1,4 @@
+import type { Cefr } from './schema';
 // 遊戲化：經驗值、等級、連續天數、單字精熟度（純函式，方便測試）。
 import { addDays } from './dates';
 import type { ItemResult } from './schema';
@@ -40,8 +41,34 @@ export function streak(completed: Set<string>, today: string): number {
 }
 
 /** 難度 1–5 對應的 C1 單字比例。 */
+/** 舊版設定的 C1 比例，只用來把舊設定換算成難度。 */
 export const C1_BY_DIFFICULTY = [0, 0.3, 0.5, 0.7, 1];
-export const DIFFICULTY_NAMES = ['入門', '基礎', '標準', '進階', '挑戰'];
+
+/** 難度對應的 IELTS 目標分數。 */
+export const IELTS_BANDS = ['5.0', '5.5–6.0', '6.5', '7.0–7.5', '8.0+'];
+
+/** 各難度的單字程度比例（IELTS 5 ≈ B1、6–6.5 ≈ B2、7–8 ≈ C1、8.5+ ≈ C2）。 */
+const LEVEL_MIX: Record<number, Partial<Record<Cefr, number>>> = {
+  1: { B1: 0.6, B2: 0.4 },
+  2: { B1: 0.2, B2: 0.7, C1: 0.1 },
+  3: { B2: 0.6, C1: 0.4 },
+  4: { B2: 0.2, C1: 0.6, C2: 0.2 },
+  5: { C1: 0.6, C2: 0.4 },
+};
+
+/** n 個單字裡各程度要幾個（最大餘數法，總數剛好 n）。 */
+export function levelCounts(n: number, difficulty: number): Partial<Record<Cefr, number>> {
+  const mix = LEVEL_MIX[Math.min(5, Math.max(1, Math.round(difficulty)))];
+  const entries = (Object.entries(mix) as [Cefr, number][]).map(([k, r]) => ({ k, exact: n * r, c: Math.floor(n * r) }));
+  let left = n - entries.reduce((a, e) => a + e.c, 0);
+  for (const e of [...entries].sort((a, b) => b.exact - b.c - (a.exact - a.c))) {
+    if (left <= 0) break;
+    e.c++;
+    left--;
+  }
+  return Object.fromEntries(entries.filter((e) => e.c > 0).map((e) => [e.k, e.c]));
+}
+export const DIFFICULTY_NAMES = IELTS_BANDS.map((b) => `IELTS ${b}`);
 
 /** 依這一關第一次作答的答對率調整難度：85% 以上升一級，未滿 60% 降一級。 */
 export function nextDifficulty(current: number, accuracy: number | null): number {

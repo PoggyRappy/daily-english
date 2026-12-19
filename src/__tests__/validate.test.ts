@@ -86,3 +86,53 @@ describe('詞形比對', () => {
     expect(countWords('In 2020, she earned 3 awards.')).toBe(6);
   });
 });
+
+describe('IELTS 程度、主題字、拼字題', () => {
+  test('各難度的單字程度數量加起來剛好', async () => {
+    const { levelCounts } = await import('../game');
+    expect(levelCounts(10, 1)).toEqual({ B1: 6, B2: 4 });
+    expect(levelCounts(10, 3)).toEqual({ B2: 6, C1: 4 });
+    expect(levelCounts(10, 5)).toEqual({ C1: 6, C2: 4 });
+    for (const n of [5, 8, 12, 15]) for (let d = 1; d <= 5; d++) {
+      expect(Object.values(levelCounts(n, d)).reduce((a, b) => a + (b ?? 0), 0)).toBe(n);
+    }
+  });
+
+  test('難度 1 要 B1 字，給 B2/C1 會被拒絕', () => {
+    const r = validateDailyContent(validContent(), [], { wordsPerDay: 10, difficulty: 1 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join('\n')).toMatch('B1 單字數應為 6');
+  });
+
+  test('主題字數量要剛好，theme 只能用給定的 id', () => {
+    const themes = [{ id: 'christmas', kind: 'holiday' as const, topic: 'Christmas', zh: '聖誕節', emoji: '🎄', count: 2 }];
+    const c = validContent();
+    c.words[0].theme = 'christmas';
+    let r = validateDailyContent(c, [], { wordsPerDay: 10, difficulty: 3, themes });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join('\n')).toMatch('主題「christmas」的單字應為 2 個，實際 1');
+    c.words[1].theme = 'christmas';
+    expect(validateDailyContent(c, [], { wordsPerDay: 10, difficulty: 3, themes }).ok).toBe(true);
+    c.words[2].theme = 'halloween';
+    expect(validateDailyContent(c, [], { wordsPerDay: 10, difficulty: 3, themes }).ok).toBe(false);
+  });
+
+  test('拼字題句子要用到單字、和例句不同；near 至少 1 個且不能是答案', () => {
+    const c = validContent();
+    c.words[0].fill!.sentence = c.words[0].example;
+    c.words[1].fill!.sentence = 'This sentence does not use the target word at all.';
+    c.words[2].fill!.near = [];
+    c.words[3].fill!.accepted = ['resilient'];
+    c.words[4].fill!.near = [{ word: 'scrutinized', reason_zh: 'x' }];
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      const e = r.errors.join('\n');
+      expect(e).toMatch('meticulous 的 fill.sentence 要和 example 不同');
+      expect(e).toMatch('fill.sentence 沒有用到單字：ubiquitous');
+      expect(e).toMatch('pragmatic 的 fill.near 應為 1–3 個');
+      expect(e).toMatch('resilient 的 fill.accepted');
+      expect(e).toMatch('scrutinize 的 fill.near 不能');
+    }
+  });
+});

@@ -338,3 +338,12 @@ button.node:disabled { cursor: default; }
 .file-btn { display: block; text-align: center; position: relative; margin-top: 10px; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .card .btn + .btn, .card .btn + .file-btn, .card .file-btn + .btn { margin-top: 10px; }
+
+/* 主題標籤、拼字題的近似字提醒 */
+.tag-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tag.theme { background: #fff4d6; color: #8a5a00; }
+.try-note {
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 14px; background: #eef6ff; color: var(--ink); font-weight: 700; line-height: 1.5;
+  animation: hintin 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.fb-note { font-weight: 800; }

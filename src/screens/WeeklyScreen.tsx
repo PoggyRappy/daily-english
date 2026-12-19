@@ -105,10 +105,6 @@ export function WeeklyScreen(props: { onExit: () => void }) {
         </p>
       </div>
 
-      <p className="muted" style={{ textAlign: 'center' }}>
-        難度和每輪單字數已移到「設定 → 其他」。
-      </p>
-
       {flags.length > 0 && (
         <div className="card">
           <h2>回報有問題的內容（{flags.length}）</h2>

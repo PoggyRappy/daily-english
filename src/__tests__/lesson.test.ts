@@ -3,7 +3,10 @@ import {
   blankSentence,
   buildLesson,
   checkAnswer,
+  editDistance,
   hintState,
+  judgeSpelling,
+  spellingKey,
   inflect,
   inflectionOf,
   interleave,
@@ -68,9 +71,25 @@ describe('buildLesson', () => {
     }
   });
 
-  test('新字只出有中文提示的選擇題（填空、看中文選英文），兩種都有', () => {
-    const types = new Set(exercises.filter((e) => e.kind === 'new').map((e) => e.type));
-    expect(types).toEqual(new Set(['cloze', 'zh2en']));
+  test('新字三種題型都有，每個字一輪只出一題', () => {
+    const news = exercises.filter((e) => e.kind === 'new');
+    expect(new Set(news.map((e) => e.type))).toEqual(new Set(['cloze', 'zh2en', 'spell']));
+    expect(new Set(news.map((e) => e.ref)).size).toBe(news.length);
+  });
+
+  test('拼字題用另一個句子（fill），和選擇題的例句無關', () => {
+    for (const e of exercises.filter((x) => x.type === 'spell')) {
+      expect(e.prompt).toContain(BLANK);
+      expect(e.prompt.startsWith('Everyone at the meeting')).toBe(true);
+      expect(e.sentence).toBe(e.word!.fill!.sentence);
+    }
+  });
+
+  test('主題字標上主題標籤', () => {
+    const w = c.words.map((x, i) => (i === 0 ? { ...x, theme: 'christmas' } : x));
+    const ex = buildLesson(w, [], [], seeded(), [{ id: 'christmas', zh: '聖誕節', emoji: '🎄' }]);
+    expect(ex.find((e) => e.ref === 'meticulous')!.theme).toBe('🎄 聖誕節');
+    expect(ex.filter((e) => e.theme)).toHaveLength(1);
   });
 
   test('選擇題有 4 個不重複的選項，且包含正確答案', () => {
@@ -89,9 +108,9 @@ describe('buildLesson', () => {
   });
 
   test('舊資料沒有 distractors 時，改用同一關的其他字', () => {
-    const old = c.words.map(({ distractors: _d, ...w }) => w) as typeof c.words;
+    const old = c.words.map(({ distractors: _d, fill: _f, ...w }) => w) as typeof c.words;
     const ex = buildLesson(old, [], [], seeded());
-    for (const e of ex) {
+    for (const e of ex.filter((x) => x.type !== 'spell')) {
       expect(e.options).toHaveLength(4);
       expect(new Set(e.options).size).toBe(4);
     }
@@ -116,14 +135,61 @@ test('interleave 保留全部項目與原本順序', () => {
   expect(out.filter((x) => x >= 100)).toEqual([100, 200]);
 });
 
-test('答錯重練：單字題改成拼字，不分大小寫、接受原形或例句中的詞形', () => {
+test('答錯重練：同一種題型再出一次（不會變成看過答案的拼字題）', () => {
   const c = validContent();
   const first = buildLesson([c.words[2]], [], [], seeded())[0];
   const ex = retryExercise(first, seeded());
-  expect(ex.type).toBe('spell');
+  expect(ex.type).toBe(first.type);
   expect(ex.id).toBe(`${first.id}:retry`);
-  expect(checkAnswer(ex, ' PRAGMATIC ')).toBe(true);
-  expect(checkAnswer(ex, 'pragmatik')).toBe(false);
+  expect([...(ex.options ?? [])].sort()).toEqual([...(first.options ?? [])].sort());
+});
+
+describe('拼字題判斷', () => {
+  const c = validContent();
+  const w = {
+    ...c.words[2],
+    word: 'lend',
+    pos: 'v.',
+    fill: {
+      sentence: 'Could you lend me your umbrella for the afternoon?',
+      sentence_zh: '下午可以借我你的傘嗎？',
+      accepted: ['loan'],
+      near: [{ word: 'borrow', reason_zh: 'borrow 是借入；這裡是借給別人，要用 lend' }],
+    },
+  };
+  const ex = buildLesson([w, ...c.words.slice(0, 2)], [], [], seeded()).find((e) => e.ref === 'lend')!;
+  const spell = ex.type === 'spell' ? ex : { ...ex, type: 'spell' as const, answer: 'lend', accept: ['lend'], alts: ['loan'], near: w.fill.near };
+
+  test('正確答案不分大小寫', () => {
+    expect(judgeSpelling(spell, ' LEND ').verdict).toBe('correct');
+    expect(checkAnswer(spell, 'lend')).toBe(true);
+  });
+  test('近義詞也算對，並說明標準答案', () => {
+    const r = judgeSpelling(spell, 'loan');
+    expect(r).toMatchObject({ verdict: 'accepted' });
+    expect(checkAnswer(spell, 'loan')).toBe(true);
+  });
+  test('不適合情境的近似字：說明原因、不算錯', () => {
+    const r = judgeSpelling(spell, 'borrow');
+    expect(r.verdict).toBe('near');
+    if (r.verdict === 'near') expect(r.note).toContain('借給別人');
+    expect(checkAnswer(spell, 'borrow')).toBe(false);
+  });
+  test('拼錯一個字母先提醒一次，第二次算錯', () => {
+    const long = { ...spell, answer: 'pragmatic', accept: ['pragmatic'], alts: [], near: [] };
+    expect(judgeSpelling(long, 'pragmatik').verdict).toBe('typo');
+    expect(judgeSpelling(long, 'pragmatik', true).verdict).toBe('wrong');
+    expect(judgeSpelling(long, 'practical').verdict).toBe('wrong');
+  });
+  test('英式、美式拼法都算對', () => {
+    expect(spellingKey('colour')).toBe(spellingKey('color'));
+    expect(spellingKey('organised')).toBe(spellingKey('organized'));
+    expect(spellingKey('centre')).toBe(spellingKey('center'));
+    expect(spellingKey('travelling')).toBe(spellingKey('traveling'));
+    const uk = { ...spell, answer: 'colour', accept: ['colour'], alts: [], near: [] };
+    expect(judgeSpelling(uk, 'color')).toMatchObject({ verdict: 'correct' });
+    expect(editDistance('kitten', 'sitting')).toBe(3);
+  });
 });
 
 describe('提示', () => {
@@ -147,7 +213,7 @@ describe('提示', () => {
   });
 
   test('拼字題：每次多填一個字母，最後一個字母留給自己', () => {
-    const spell = retryExercise(choice, seeded());
+    const spell = ex.find((e) => e.type === 'spell')!;
     expect(spell.hint).not.toContain(spell.answer[0] + '_'); // 題目本身不再直接給第一個字母
     expect(hintState(spell, 1).spellPrefix).toBe(spell.answer.slice(0, 1));
     expect(hintState(spell, 3).spellPrefix).toBe(spell.answer.slice(0, 3));
