@@ -24,6 +24,7 @@ import {
   type Exercise,
   type HintState,
 } from '../lesson';
+import { fx, setFxPrefs } from '../fx';
 import { ensureNextLesson } from '../prepare';
 import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
@@ -58,6 +59,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     let cancelled = false;
     (async () => {
       try {
+        loadSettings().then(setFxPrefs);
         const l = await ensureNextLesson();
         const due = (await dueWords(today)).map((w) => w.word);
         if (cancelled) return;
@@ -104,7 +106,8 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       wrongWords: list.filter((r) => !r.correct && r.kind !== 'grammar').map((r) => r.ref),
       difficulty,
     });
-    // 先把下一關準備好，想再玩一關就不用等
+    fx('done');
+    // 先把下一輪準備好，想再挑戰就不用等
     ensureNextLesson().catch(() => {});
   }
 
@@ -120,6 +123,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   function check(ex: Exercise, value: string, retry: boolean) {
     const correct = checkAnswer(ex, value);
     setFeedback({ correct });
+    fx(correct ? 'right' : 'wrong');
     if (correct) speakAnswer(ex);
     if (!retry && !results.has(ex.id)) {
       setResults(new Map(results).set(ex.id, { kind: ex.kind, ref: ex.ref, type: ex.type, correct, hinted: hints > 0 }));
@@ -131,6 +135,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   function takeHint(ex: Exercise) {
     const level = Math.min(hints + 1, maxHints(ex));
     setHints(level);
+    fx('hint');
     const h = hintState(ex, level);
     if (h.spellPrefix !== null) setChoice(h.spellPrefix);
     else if (h.hidden.includes(choice)) setChoice('');
@@ -163,7 +168,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     );
   }
   if (summary) return <Done summary={summary} onExit={props.onExit} onAgain={props.onAgain} />;
-  if (!lesson || !step) return <Loading message="AI 正在準備這一關的題目…" />;
+  if (!lesson || !step) return <Loading message="AI 正在準備新的題目…" />;
 
   const progress = Math.round((pos / total) * 100);
   const isRetry = step.id.endsWith(':retry');
@@ -177,6 +182,9 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
         <div className="bar" aria-label={`進度 ${progress}%`}>
           <i style={{ width: `${progress}%` }} />
         </div>
+        <span className="left-count" aria-live="polite">
+          剩 <b>{total - pos}</b> 題
+        </span>
       </div>
 
       <div className="lesson-body">
@@ -187,6 +195,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
           choice={choice}
           locked={!!feedback}
           hint={hintState(step, hints)}
+          hintCount={hints}
           onChoice={setChoice}
           onSubmit={(v) => check(step, v, isRetry)}
         />
@@ -197,12 +206,14 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       ) : (
         <div className="footer footer-row">
           <button
-            className="btn secondary hint-btn"
+            key={`hint-${hints}`}
+            className={`btn secondary hint-btn ${hints > 0 ? 'used' : ''}`}
             disabled={hints >= maxHints(step)}
             onClick={() => takeHint(step)}
             aria-label="提示"
           >
             💡 提示{hints > 0 ? ` ${hints}/${maxHints(step)}` : ''}
+            {hints > 0 && <Sparkles />}
           </button>
           <Button disabled={!choice.trim()} onClick={() => check(step, choice, isRetry)}>
             檢查
@@ -210,6 +221,19 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
         </div>
       )}
     </div>
+  );
+}
+
+/** 按提示時從按鈕噴出的小星星。 */
+function Sparkles() {
+  return (
+    <span className="sparkles" aria-hidden>
+      {Array.from({ length: 10 }, (_, i) => (
+        <i key={i} style={{ ['--a' as string]: `${i * 36}deg`, ['--d' as string]: `${(i % 3) * 40}ms` }}>
+          {i % 2 ? '✦' : '★'}
+        </i>
+      ))}
+    </span>
   );
 }
 
@@ -245,6 +269,7 @@ function ExerciseView(props: {
   choice: string;
   locked: boolean;
   hint: HintState;
+  hintCount: number;
   onChoice: (v: string) => void;
   onSubmit: (v: string) => void;
 }) {
@@ -267,7 +292,11 @@ function ExerciseView(props: {
             {ex.hint && <p className="muted">{ex.hint}</p>}
           </>
         )}
-        {props.hint.text && !props.locked && <p className="hint-text">💡 {props.hint.text}</p>}
+        {props.hint.text && !props.locked && (
+          <p key={props.hintCount} className="hint-text">
+            💡 {props.hint.text}
+          </p>
+        )}
       </div>
       {ex.type === 'spell' ? (
         <input
@@ -376,9 +405,9 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
       <div className="center" style={{ minHeight: 'auto', paddingTop: 30 }}>
         <div className="trophy">🏆</div>
         <h1 className="q-title" style={{ fontSize: '1.6rem' }}>
-          第 {s.lessonNo} 關完成！
+          今日第 {s.todayCount} 輪完成！
         </h1>
-        <p className="muted" style={{ margin: 0 }}>今天已經完成 {s.todayCount} 關</p>
+        <p className="muted" style={{ margin: 0 }}>每天都可以無限挑戰，每一輪都有經驗值</p>
         <div className="reward-grid">
           <div className="reward xp">
             <div className="v">+{s.xp}</div>
@@ -397,10 +426,10 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
         {s.difficulty && (
           <div className={`difficulty-note ${s.difficulty.to > s.difficulty.from ? 'up' : s.difficulty.to < s.difficulty.from ? 'down' : ''}`}>
             {s.difficulty.to > s.difficulty.from
-              ? `📈 表現很好！下一關難度提升到 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`
+              ? `📈 表現很好！下一輪難度提升到 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`
               : s.difficulty.to < s.difficulty.from
-                ? `📉 下一關難度調整為 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}），先打穩基礎`
-                : `🎯 下一關維持難度 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`}
+                ? `📉 下一輪難度調整為 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}），先打穩基礎`
+                : `🎯 下一輪維持難度 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`}
           </div>
         )}
         {s.wrongWords.length > 0 && (
@@ -417,7 +446,7 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
             回到地圖
           </Button>
           <Button variant="secondary" onClick={props.onAgain}>
-            直接再來一關
+            🔁 再挑戰一輪
           </Button>
         </div>
       </div>

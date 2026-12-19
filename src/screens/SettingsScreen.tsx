@@ -1,10 +1,32 @@
 import { useEffect, useState } from 'react';
 import { keyFormatError, normalizeKey, PROVIDERS, testKey, type Provider } from '../ai/providers';
-import { getApiKey, loadSettings, saveSettings, setApiKey, type AppSettings } from '../db';
+import {
+  backupError,
+  clearRecords,
+  exportBackup,
+  getApiKey,
+  importBackup,
+  loadSettings,
+  saveSettings,
+  setApiKey,
+  type AppSettings,
+} from '../db';
+import { todayKey } from '../dates';
+import { fx, setFxPrefs } from '../fx';
+import { C1_BY_DIFFICULTY, DIFFICULTY_NAMES } from '../game';
 import { googleCalendarUrl, parseTime } from '../reminder';
 import { Button, TopBar } from '../ui';
 
+type Tab = 'api' | 'reminder' | 'other';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'api', label: '🔑 API' },
+  { id: 'reminder', label: '⏰ 提醒' },
+  { id: 'other', label: '⚙️ 其他' },
+];
+const WORD_OPTIONS = [5, 8, 10, 12, 15];
+
 export function SettingsScreen(props: { onExit: () => void }) {
+  const [tab, setTab] = useState<Tab>('api');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [keyInput, setKeyInput] = useState('');
   const [hasKey, setHasKey] = useState(false);
@@ -27,6 +49,50 @@ export function SettingsScreen(props: { onExit: () => void }) {
 
   if (!settings) return null;
   const info = PROVIDERS[settings.provider];
+
+  /** 「其他」分頁的選項一改就存。 */
+  async function update(patch: Partial<AppSettings>, note: string) {
+    const next = { ...settings!, ...patch };
+    await saveSettings(next);
+    setSettings(next);
+    setFxPrefs(next);
+    say(note);
+  }
+
+  async function doExport() {
+    const data = await exportBackup();
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `DE-backup-${todayKey()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    say(`已匯出備份（${data.lessons.length} 輪練習、${data.words.length} 個單字）。檔案裡不含 API 金鑰。`);
+  }
+
+  async function doImport(file: File | undefined) {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const err = backupError(data);
+      if (err) return say(`✗ ${err}`);
+      if (!window.confirm(`要用這份備份（${data.lessons.length} 輪練習、${data.words.length} 個單字）取代目前所有紀錄嗎？目前的紀錄會被覆蓋。`)) return;
+      await importBackup(data);
+      const s = await loadSettings();
+      setSettings(s);
+      setFxPrefs(s);
+      say('✓ 已從備份還原。API 金鑰沒有變動。');
+    } catch {
+      say('✗ 讀不懂這個檔案，請選擇 DE 匯出的 .json 備份檔。');
+    }
+  }
+
+  async function doClear() {
+    if (!window.confirm('確定要清除所有學習紀錄嗎？（練習紀錄、單字圖鑑、回報內容）')) return;
+    if (!window.confirm('清除後無法復原。建議先匯出備份。真的要清除嗎？')) return;
+    await clearRecords();
+    say('已清除所有學習紀錄。設定和 API 金鑰保留。');
+  }
 
   async function chooseProvider(p: Provider) {
     const next = { ...settings!, provider: p };
@@ -86,50 +152,75 @@ export function SettingsScreen(props: { onExit: () => void }) {
   return (
     <div className="page">
       <TopBar title="設定" onBack={props.onExit} />
-        {message && <p className="banner" role="status">{message}</p>}
-        <div className="card">
-          <h2>出題用的 AI 服務</h2>
-          <div className="chips">
-            {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
-              <button key={p} className={`pick ${settings.provider === p ? 'on' : ''}`} onClick={() => chooseProvider(p)}>
-                {PROVIDERS[p].label}
-              </button>
-            ))}
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`tab ${tab === t.id ? 'on' : ''}`}
+            onClick={() => {
+              setTab(t.id);
+              setMessage('');
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {message && (
+        <p className="banner" role="status">
+          {message}
+        </p>
+      )}
+
+      {tab === 'api' && (
+        <>
+          <div className="card">
+            <h2>出題用的 AI 服務</h2>
+            <div className="chips">
+              {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
+                <button key={p} className={`pick ${settings.provider === p ? 'on' : ''}`} onClick={() => chooseProvider(p)}>
+                  {PROVIDERS[p].label}
+                </button>
+              ))}
+            </div>
+            {settings.provider === 'gemini' && (
+              <p className="muted">Gemini 免費方案送出的內容（出題要求、已學單字）會被 Google 用來改善產品。</p>
+            )}
           </div>
-          {settings.provider === 'gemini' && (
-            <p className="muted">Gemini 免費方案送出的內容（出題要求、已學單字）會被 Google 用來改善產品。</p>
-          )}
-        </div>
-
-        <div className="card">
-          <h2>{info.label} 的 API 金鑰</h2>
-          <p className="muted">
-            {hasKey ? '已設定 ✓（輸入新的會取代舊的）' : '尚未設定'}
-            <br />
-            {info.whereToGetKey}
-          </p>
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder={info.keyHint}
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-          />
-          <Button onClick={saveKey} disabled={!keyInput.trim() && !hasKey}>
-            {keyInput.trim() ? '儲存金鑰' : '刪除金鑰'}
-          </Button>
-          {hasKey && (
-            <Button variant="secondary" onClick={runTest} disabled={testing}>
-              {testing ? '測試中…' : '測試金鑰'}
+          <div className="card">
+            <h2>{info.label} 的 API 金鑰</h2>
+            <p className="muted">
+              {hasKey ? '已設定 ✓（輸入新的會取代舊的）' : '尚未設定'}
+              <br />
+              {info.whereToGetKey}
+            </p>
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder={info.keyHint}
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+            />
+            <Button onClick={saveKey} disabled={!keyInput.trim() && !hasKey}>
+              {keyInput.trim() ? '儲存金鑰' : '刪除金鑰'}
             </Button>
-          )}
-          <p className="muted">金鑰只存在這支手機的瀏覽器裡，只會送給你選的 AI 服務。</p>
-        </div>
+            {hasKey && (
+              <Button variant="secondary" onClick={runTest} disabled={testing}>
+                {testing ? '測試中…' : '測試金鑰'}
+              </Button>
+            )}
+            <p className="muted">金鑰只存在這支手機的瀏覽器裡，只會送給你選的 AI 服務，備份檔也不會包含它。</p>
+          </div>
+        </>
+      )}
 
+      {tab === 'reminder' && (
         <div className="card">
           <h2>每日提醒</h2>
           <p className="muted">
-            過了提醒時間打開 App，如果今天還沒學，首頁會提醒你。要準時收到通知，請加到 Google 日曆（日曆每天都會通知，學完了也會）。
+            過了提醒時間打開 App，如果今天還沒練習，首頁會提醒你。要準時收到通知，請加到 Google 日曆（日曆每天都會通知，練習過也會）。
           </p>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           <Button variant="secondary" onClick={saveTime}>
@@ -137,8 +228,97 @@ export function SettingsScreen(props: { onExit: () => void }) {
           </Button>
           <Button onClick={addToCalendar}>📅 加到 Google 日曆（每天 {settings.reminderTime}）</Button>
         </div>
+      )}
 
-        <p className="banner info">學習紀錄只存在這個瀏覽器裡；清除瀏覽器資料或解除安裝會一起刪除。</p>
+      {tab === 'other' && (
+        <>
+          <div className="card">
+            <h2>難度</h2>
+            <div className="chips">
+              {DIFFICULTY_NAMES.map((name, i) => (
+                <button
+                  key={name}
+                  className={`pick ${settings.difficulty === i + 1 ? 'on' : ''}`}
+                  onClick={() => update({ difficulty: i + 1, c1Ratio: C1_BY_DIFFICULTY[i] }, `難度改為 ${i + 1}（${name}），下一份新題目開始套用。`)}
+                >
+                  {i + 1} {name}
+                </button>
+              ))}
+            </div>
+            <p className="muted">
+              難度 {settings.difficulty}：C1 單字約 {Math.round(C1_BY_DIFFICULTY[settings.difficulty - 1] * 100)}%，文法也會跟著變難。
+            </p>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.autoDifficulty}
+                onChange={(e) => update({ autoDifficulty: e.target.checked }, e.target.checked ? '已開啟自動調整難度。' : '已關閉自動調整難度。')}
+              />
+              自動調整：一輪答對 85% 以上升一級，未滿 60% 降一級
+            </label>
+            <h2>每輪單字數</h2>
+            <div className="chips">
+              {WORD_OPTIONS.map((v) => (
+                <button
+                  key={v}
+                  className={`pick ${settings.wordsPerDay === v ? 'on' : ''}`}
+                  onClick={() => update({ wordsPerDay: v }, `每輪改為 ${v} 個單字，下一份新題目開始套用。`)}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2>音效與震動</h2>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.sound}
+                onChange={async (e) => {
+                  await update({ sound: e.target.checked }, e.target.checked ? '已開啟音效。' : '已關閉音效。');
+                  if (e.target.checked) fx('right');
+                }}
+              />
+              答對、答錯、提示時播放音效
+            </label>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.vibrate}
+                onChange={async (e) => {
+                  await update({ vibrate: e.target.checked }, e.target.checked ? '已開啟震動。' : '已關閉震動。');
+                  if (e.target.checked) fx('hint');
+                }}
+              />
+              答題時震動{'vibrate' in navigator ? '' : '（這個瀏覽器不支援）'}
+            </label>
+          </div>
+
+          <div className="card">
+            <h2>資料備份</h2>
+            <p className="muted">學習紀錄只存在這個瀏覽器裡。換手機或清除瀏覽器資料前，先匯出備份檔，之後再匯入就能還原。</p>
+            <Button variant="secondary" onClick={doExport}>
+              ⬇️ 匯出備份
+            </Button>
+            <label className="btn secondary file-btn">
+              ⬆️ 從備份還原
+              <input
+                type="file"
+                accept="application/json,.json"
+                onChange={(e) => {
+                  void doImport(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <Button variant="coral" onClick={doClear}>
+              🗑️ 清除所有學習紀錄
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

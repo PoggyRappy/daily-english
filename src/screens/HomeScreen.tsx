@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { InstallPromptEvent, Screen } from '../App';
 import { PROVIDERS } from '../ai/providers';
-import { todayKey } from '../dates';
+import { addDays, fromDateKey, todayKey } from '../dates';
 import { allSessions, dueWords, getApiKey, loadSettings, type AppSettings, type Session } from '../db';
 import { levelInfo, streak } from '../game';
 import { ensureNextLesson, isPreparing, onPrepareChange } from '../prepare';
 import { shouldRemindNow } from '../reminder';
+import { Mascot } from '../Mascot';
+import { daySummary, type SessionRecord } from '../stats';
 import { Button } from '../ui';
 
 interface HomeData {
@@ -61,13 +63,12 @@ export function HomeScreen(props: {
   const doneToday = todayDone.length > 0;
   const next = data.sessions.find((s) => !s.completed && s.content);
   const ready = !!next;
-  const nextNo = done.length + 1;
   const totalXp = done.reduce((a, s) => a + s.xp, 0);
   const lv = levelInfo(totalXp);
   const st = streak(completed, today);
   const remind = shouldRemindNow(new Date(), data.settings.reminderTime, doneToday);
 
-  let goLabel = doneToday ? '下一關' : '開始';
+  let goLabel = doneToday ? '再挑戰' : '開始';
   let goIcon = '✦';
   let goDisabled = false;
   if (!data.hasKey) {
@@ -107,19 +108,19 @@ export function HomeScreen(props: {
         </button>
       </div>
 
-      {remind && <p className="banner">⏰ 已經過了 {data.settings.reminderTime}，今天還沒玩任何一關！</p>}
+      {remind && <p className="banner">⏰ 已經過了 {data.settings.reminderTime}，今天還沒練習喔！</p>}
       {!data.hasKey && (
         <p className="banner">
           先到右上角 ⚙️ 設定 {PROVIDERS[data.settings.provider].label} 的 API 金鑰，才能產生每日題目。
         </p>
       )}
 
-      <Trail doneCount={done.length} />
+      <Trail today={today} sessions={data.sessions} />
 
       <div className="card status-card">
         {doneToday && (
           <p className="today-score">
-            今天完成 <b>{todayDone.length}</b> 關・<b>+{todayDone.reduce((a, s) => a + s.xp, 0)}</b> XP 🎉
+            今天完成 <b>{todayDone.length}</b> 輪・<b>+{todayDone.reduce((a, s) => a + s.xp, 0)}</b> XP 🎉
           </p>
         )}
         {error ? (
@@ -129,7 +130,7 @@ export function HomeScreen(props: {
           </>
         ) : ready ? (
           <>
-            <h2>第 {nextNo} 關準備好了</h2>
+            <h2>{doneToday ? '下一輪題目準備好了，再挑戰一次！' : '今天的題目準備好了'}</h2>
             <p className="muted">
               {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法
               {data.due > 0 ? `・${data.due} 個複習` : ''}・每答對一題 +10 XP
@@ -137,7 +138,7 @@ export function HomeScreen(props: {
           </>
         ) : data.hasKey ? (
           <>
-            <h2>AI 正在準備第 {nextNo} 關…</h2>
+            <h2>AI 正在準備{doneToday ? '下一輪' : '今天的'}題目…</h2>
             <p className="muted">大約 20–40 秒，可以先逛逛圖鑑。</p>
           </>
         ) : (
@@ -180,150 +181,143 @@ export function HomeScreen(props: {
   );
 }
 
-const SEEN_KEY = 'de:seenLessons';
+const SEEN_DATE = 'de:seenDate';
+const SEEN_ROUNDS = 'de:seenRounds';
 const XS = [30, 68, 34, 64, 30, 66, 36];
+const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
+
+const label = (date: string) => {
+  const d = fromDateKey(date);
+  return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY[d.getDay()]}）`;
+};
 
 /**
- * 關卡路線：最近完成的 3 關 → 下一關 → 之後的 3 關，由下往上走。
- * 角色站在下一關；剛完成一關回到首頁時，角色會從上一關跑過來。
+ * 日期路線：前 3 天 → 今天 → 後 3 天，由下往上走。小芽站在今天。
+ * 新的一天第一次打開，小芽會從上次來的那天跑過來；剛做完一輪回到首頁，牠會開心地跳一跳。
+ * 點過去的日期（或今天）可以看那天做過的題目摘要。
  */
-function Trail(props: { doneCount: number }) {
+function Trail(props: { today: string; sessions: SessionRecord[] }) {
   const H = 430;
-  const current = props.doneCount + 1; // 下一關的編號
-  const first = Math.max(1, current - 3);
-  const points = XS.map((x, i) => ({ no: first + i, x, y: H - 40 - i * ((H - 80) / 6) }));
-  const at = (no: number) => points.find((p) => p.no === no)!;
-  const seen = Number(localStorage.getItem(SEEN_KEY) ?? props.doneCount);
-  const shouldRun = props.doneCount > seen && current > 1;
-  const [pos, setPos] = useState(() => (shouldRun ? at(current - 1) : at(current)));
-  const [running, setRunning] = useState(false);
+  const points = XS.map((x, i) => ({ date: addDays(props.today, i - 3), x, y: H - 40 - i * ((H - 80) / 6) }));
+  const at = (date: string) => points.find((p) => p.date === date) ?? points[0];
+  const done = props.sessions.filter((s) => s.completed);
+  const rounds = (date: string) => done.filter((s) => s.date === date).length;
+
+  const seenDate = localStorage.getItem(SEEN_DATE);
+  const seenRounds = Number(localStorage.getItem(SEEN_ROUNDS) ?? done.length);
+  const shouldRun = !!seenDate && seenDate < props.today;
+  const shouldCheer = !shouldRun && done.length > seenRounds;
+  const [pos, setPos] = useState(() => (shouldRun ? at(seenDate!) : at(props.today)));
+  const [mode, setMode] = useState<'' | 'running' | 'cheer'>('');
+  const [open, setOpen] = useState<string | null>(null);
 
   useLayoutEffect(() => {
-    localStorage.setItem(SEEN_KEY, String(props.doneCount));
-    if (!shouldRun) {
-      setPos(at(current));
-      return;
+    localStorage.setItem(SEEN_DATE, props.today);
+    localStorage.setItem(SEEN_ROUNDS, String(done.length));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (shouldRun) {
+      timers.push(setTimeout(() => {
+        setMode('running');
+        setPos(at(props.today));
+      }, 450));
+      timers.push(setTimeout(() => setMode(''), 450 + 1300));
+    } else if (shouldCheer) {
+      timers.push(setTimeout(() => setMode('cheer'), 300));
+      timers.push(setTimeout(() => setMode(''), 300 + 1600));
     }
-    const start = setTimeout(() => {
-      setRunning(true);
-      setPos(at(current));
-    }, 450);
-    const stop = setTimeout(() => setRunning(false), 450 + 1300);
-    return () => {
-      clearTimeout(start);
-      clearTimeout(stop);
-    };
+    return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.doneCount]);
+  }, [props.today, done.length]);
 
   const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-  const facingLeft = shouldRun && at(current).x < at(current - 1).x;
+  const facingLeft = mode === 'running' && seenDate !== null && at(props.today).x < at(seenDate).x;
   return (
-    <div className="trail" aria-label={`關卡路線，下一關是第 ${current} 關`}>
+    <div className="trail" aria-label="本週路線，點日期可以看當天練習的摘要">
       <svg className="road" viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" aria-hidden>
         <path d={d} fill="none" stroke="rgba(255,255,255,0.9)" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 26 }} />
         <path d={d} fill="none" stroke="#f3d9a4" strokeDasharray="2 14" strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 6 }} />
       </svg>
       {points.map((p) => {
-        const isNext = p.no === current;
-        const isDone = p.no < current;
+        const isToday = p.date === props.today;
+        const future = p.date > props.today;
+        const n = rounds(p.date);
         return (
-          <div key={p.no} className={`node ${isNext ? 'today' : ''} ${isDone ? 'done' : ''}`} style={{ left: `${p.x}%`, top: p.y }}>
-            {isDone ? '★' : isNext ? '' : '🔒'}
-            <small>{isNext ? `第 ${p.no} 關` : p.no}</small>
-          </div>
+          <button
+            key={p.date}
+            className={`node ${isToday ? 'today' : ''} ${n > 0 ? 'done' : ''} ${future ? 'locked' : ''}`}
+            style={{ left: `${p.x}%`, top: p.y }}
+            disabled={future}
+            onClick={() => setOpen(p.date)}
+            aria-label={`${label(p.date)}${n > 0 ? `，完成 ${n} 輪` : ''}`}
+          >
+            {future ? '🔒' : isToday ? '' : n > 0 ? '★' : '·'}
+            {n > 1 && <span className="count">×{n}</span>}
+            <small>{isToday ? '今天' : label(p.date)}</small>
+          </button>
         );
       })}
-      <div
-        className={`runner ${running ? 'running' : ''} ${facingLeft ? 'left' : ''}`}
-        style={{ left: `${pos.x}%`, top: pos.y }}
-        aria-hidden
-      >
-        <Explorer />
+      <div className={`runner ${mode} ${facingLeft ? 'left' : ''}`} style={{ left: `${pos.x}%`, top: pos.y }} aria-hidden>
+        <Mascot mood={mode === 'cheer' ? 'cheer' : 'happy'} />
       </div>
+      {open && <DaySheet summary={daySummary(props.sessions, open)} isToday={open === props.today} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-/** 原創的小探險家角色（帽子、背包），用漸層和高光做出立體感；跑步時腳和手會擺動。 */
-function Explorer() {
-  const line = '#1b2a40';
+/** 某一天的練習摘要。 */
+function DaySheet(props: { summary: ReturnType<typeof daySummary>; isToday: boolean; onClose: () => void }) {
+  const s = props.summary;
+  const mark = (c: boolean | null) => (c === null ? '－' : c ? '✓' : '✗');
   return (
-    <svg viewBox="0 0 64 84" width="74" height="97">
-      <defs>
-        <radialGradient id="ex-skin" cx="0.38" cy="0.35" r="0.75">
-          <stop offset="0" stopColor="#ffeedd" />
-          <stop offset="0.6" stopColor="#ffd2ad" />
-          <stop offset="1" stopColor="#e9a57c" />
-        </radialGradient>
-        <radialGradient id="ex-shirt" cx="0.35" cy="0.25" r="0.85">
-          <stop offset="0" stopColor="#ffb199" />
-          <stop offset="0.55" stopColor="#ff7a59" />
-          <stop offset="1" stopColor="#d8502f" />
-        </radialGradient>
-        <radialGradient id="ex-cap" cx="0.35" cy="0.3" r="0.8">
-          <stop offset="0" stopColor="#7cf0e2" />
-          <stop offset="0.55" stopColor="#12b5a5" />
-          <stop offset="1" stopColor="#08776d" />
-        </radialGradient>
-        <linearGradient id="ex-brim" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#13a596" />
-          <stop offset="1" stopColor="#065e56" />
-        </linearGradient>
-        <linearGradient id="ex-pack" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffe08a" />
-          <stop offset="0.5" stopColor="#ffc83d" />
-          <stop offset="1" stopColor="#c98f00" />
-        </linearGradient>
-        <linearGradient id="ex-pants" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#3d5378" />
-          <stop offset="0.5" stopColor="#2a3c5c" />
-          <stop offset="1" stopColor="#1b2a40" />
-        </linearGradient>
-        <linearGradient id="ex-shoe" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#c9d3e0" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="32" cy="80" rx="17" ry="4" fill="rgba(0,0,0,0.22)" />
-      <g className="body">
-        {/* 腳 */}
-        <g className="leg l">
-          <rect x="21.5" y="58" width="9" height="15" rx="4.5" fill="url(#ex-pants)" stroke={line} strokeWidth="1.2" />
-          <path d="M19 71.5 h12 a3.5 3.5 0 0 1 0 7 h-9 a4 4 0 0 1 -3 -7z" fill="url(#ex-shoe)" stroke={line} strokeWidth="1.2" />
-        </g>
-        <g className="leg r">
-          <rect x="33.5" y="58" width="9" height="15" rx="4.5" fill="url(#ex-pants)" stroke={line} strokeWidth="1.2" />
-          <path d="M33 71.5 h12 a3.5 3.5 0 0 1 0 7 h-9 a4 4 0 0 1 -3 -7z" fill="url(#ex-shoe)" stroke={line} strokeWidth="1.2" />
-        </g>
-        {/* 背包 */}
-        <rect x="9" y="35" width="15" height="22" rx="6" fill="url(#ex-pack)" stroke={line} strokeWidth="1.2" />
-        <rect x="11" y="44" width="10" height="7" rx="3" fill="#e0a400" stroke={line} strokeWidth="1" />
-        <ellipse cx="14" cy="39" rx="3" ry="1.8" fill="#fff" opacity="0.6" />
-        {/* 身體 */}
-        <path d="M18 44 q0 -12 14 -12 q14 0 14 12 v10 q0 7 -7 7 h-14 q-7 0 -7 -7z" fill="url(#ex-shirt)" stroke={line} strokeWidth="1.2" />
-        <path d="M26 33 l6 6 l6 -6" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
-        <path d="M21 41 q1 -5 5 -7" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.45" />
-        <path d="M24 33.5 L17 52" stroke="#9c6b00" strokeWidth="2.4" strokeLinecap="round" />
-        {/* 手 */}
-        <g className="arm">
-          <rect x="42" y="37" width="7.5" height="15" rx="3.75" fill="url(#ex-shirt)" stroke={line} strokeWidth="1.2" />
-          <circle cx="45.8" cy="53" r="3.6" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
-        </g>
-        {/* 頭 */}
-        <circle cx="21.5" cy="24" r="3.4" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
-        <circle cx="33" cy="22" r="13.5" fill="url(#ex-skin)" stroke={line} strokeWidth="1.2" />
-        <ellipse cx="40" cy="29" rx="3" ry="1.8" fill="#ff8f8f" opacity="0.55" />
-        <ellipse cx="37.5" cy="24.2" rx="2.1" ry="2.7" fill={line} />
-        <circle cx="38.3" cy="23.2" r="0.9" fill="#fff" />
-        <path d="M36 31 q2.6 1.8 5.2 -0.3" stroke={line} strokeWidth="1.5" fill="none" strokeLinecap="round" />
-        {/* 帽子 */}
-        <path d="M19.2 19.5 a14 12.5 0 0 1 27.6 0 q0 1.5 -1.5 1.5 h-24.6 q-1.5 0 -1.5 -1.5z" fill="url(#ex-cap)" stroke={line} strokeWidth="1.2" />
-        <path d="M38 15.8 h14 a2.5 2.5 0 0 1 0 5 h-14z" fill="url(#ex-brim)" stroke={line} strokeWidth="1.2" />
-        <path d="M24 13 q4 -4.5 10 -4.5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.6" />
-        <circle cx="33" cy="7.6" r="2" fill="#ffc83d" stroke={line} strokeWidth="1" />
-        <rect x="21" y="17" width="5" height="3" rx="1.5" fill="#ffc83d" opacity="0.9" />
-      </g>
-    </svg>
+    <div className="modal-bg" onClick={props.onClose}>
+      <div className="modal day-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${label(s.date)} 的練習摘要`}>
+        <h2>{props.isToday ? '今天' : label(s.date)} 的練習</h2>
+        {s.rounds.length === 0 ? (
+          <p className="muted">{props.isToday ? '今天還沒完成任何一輪，按「開始」來挑戰吧！' : '這天沒有練習。'}</p>
+        ) : (
+          <>
+            <div className="day-stats">
+              <span>完成 <b>{s.rounds.length}</b> 輪</span>
+              <span>+<b>{s.xp}</b> XP</span>
+              <span>答對率 <b>{s.accuracy ?? '—'}%</b></span>
+            </div>
+            {s.rounds.map((r, i) => (
+              <section key={r.id} className="round">
+                <h3>
+                  第 {i + 1} 輪 <span className="muted">+{r.xp} XP・答對率 {r.accuracy ?? '—'}%</span>
+                </h3>
+                <ul>
+                  {r.words.map((w) => (
+                    <li key={w.word} className={w.correct === false ? 'bad' : ''}>
+                      <span className="mk">{mark(w.correct)}</span>
+                      <b lang="en">{w.word}</b>
+                      <span className="muted">{w.meaning}</span>
+                      {w.hinted && <span className="tiny">💡</span>}
+                    </li>
+                  ))}
+                  {r.reviews.map((w) => (
+                    <li key={`r-${w.word}`} className={w.correct ? '' : 'bad'}>
+                      <span className="mk">{mark(w.correct)}</span>
+                      <b lang="en">{w.word}</b>
+                      <span className="muted">複習</span>
+                    </li>
+                  ))}
+                  {r.grammar.map((g, gi) => (
+                    <li key={`g-${gi}`} className={g.correct === false ? 'bad' : ''}>
+                      <span className="mk">{mark(g.correct)}</span>
+                      <span lang="en">{g.topic}</span>
+                      <span className="muted">文法</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
+        )}
+        <button className="btn secondary" onClick={props.onClose}>
+          關閉
+        </button>
+      </div>
+    </div>
   );
 }

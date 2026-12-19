@@ -246,6 +246,7 @@ input:focus { outline: none; border-color: var(--teal); }
 .runner .leg { transform-box: fill-box; transform-origin: 50% 10%; }
 .runner.running .leg.l { animation: swing 0.32s ease-in-out infinite; }
 .runner.running .leg.r { animation: swing 0.32s ease-in-out infinite reverse; }
+.runner .leg { transform-origin: 50% 0%; }
 .runner.running .arm { transform-box: fill-box; transform-origin: 50% 10%; animation: swing 0.32s ease-in-out infinite reverse; }
 @keyframes idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes hop { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-9px) rotate(4deg); } }
@@ -282,3 +283,58 @@ input:focus { outline: none; border-color: var(--teal); }
 .difficulty-note { width: 100%; text-align: center; font-weight: 800; border-radius: 16px; padding: 10px; background: #fff; box-shadow: var(--shadow); }
 .difficulty-note.up { background: #e6f7f5; color: var(--teal-dark); }
 .difficulty-note.down { background: #e8f4ff; color: var(--sky-dark); }
+
+/* 日期路線與當天摘要 */
+button.node { cursor: pointer; font-family: inherit; padding: 0; }
+button.node:disabled { cursor: default; }
+.node .count { position: absolute; top: -6px; right: -8px; background: var(--coral); color: #fff; font-size: 0.7rem; font-weight: 900; border-radius: 999px; padding: 1px 6px; border: 2px solid #fff; }
+.runner .tail { transform-box: fill-box; transform-origin: 0% 80%; animation: wag 1.2s ease-in-out infinite; }
+.runner.running .tail { animation-duration: 0.32s; }
+.runner.cheer .body { animation: cheer 0.55s ease-in-out 3; }
+@keyframes wag { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(10deg); } }
+@keyframes cheer { 0%, 100% { transform: translateY(0) scale(1, 1); } 20% { transform: translateY(0) scale(1.08, 0.9); } 55% { transform: translateY(-20px) scale(0.95, 1.06); } }
+.day-sheet { max-height: 80vh; overflow-y: auto; }
+.day-sheet h2 { margin: 0 0 8px; }
+.day-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.day-stats span { background: #e6f7f5; color: var(--teal-dark); border-radius: 999px; padding: 4px 10px; font-size: 0.85rem; }
+.round h3 { font-size: 1rem; margin: 12px 0 6px; }
+.round h3 .muted { font-size: 0.8rem; font-weight: 700; }
+.round ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.round li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 10px; background: #f4f8fb; }
+.round li.bad { background: #fff0f0; }
+.round li .mk { font-weight: 900; width: 1em; color: var(--green-dark); }
+.round li.bad .mk { color: var(--coral-dark); }
+.round li .muted { margin-left: auto; font-size: 0.8rem; }
+.round li .tiny { font-size: 0.8rem; }
+
+/* 剩餘題數與提示特效 */
+.left-count { flex: none; font-size: 0.85rem; font-weight: 800; color: var(--ink); background: #fff; border-radius: 999px; padding: 4px 10px; box-shadow: var(--shadow); }
+.left-count b { color: var(--teal-dark); font-size: 1rem; }
+.hint-btn { position: relative; overflow: visible; }
+.hint-btn.used { animation: hintpop 0.45s ease-out; }
+@keyframes hintpop { 0% { transform: scale(1); } 35% { transform: scale(1.12) rotate(-3deg); box-shadow: 0 0 0 6px rgba(255, 200, 61, 0.45); } 100% { transform: scale(1); } }
+.sparkles { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.sparkles i {
+  position: absolute; left: 0; top: 0; font-style: normal; color: var(--gold); font-size: 14px; text-shadow: 0 0 6px rgba(255, 200, 61, 0.9);
+  animation: burst 0.8s ease-out var(--d) both;
+}
+@keyframes burst {
+  0% { transform: rotate(var(--a)) translateY(0) scale(0.3); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(-56px) scale(1); opacity: 0; }
+}
+.hint-text { animation: hintin 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); box-shadow: 0 0 0 0 rgba(255, 200, 61, 0.6); }
+@keyframes hintin { 0% { transform: scale(0.6); opacity: 0; box-shadow: 0 0 0 0 rgba(255, 200, 61, 0.8); } 60% { opacity: 1; } 100% { transform: scale(1); box-shadow: 0 0 0 12px rgba(255, 200, 61, 0); } }
+.opt.gone { animation: poof 0.5s ease-out; }
+@keyframes poof { 0% { opacity: 1; transform: scale(1); filter: blur(0); } 40% { transform: scale(1.05) rotate(-1deg); } 100% { opacity: 0.25; transform: scale(1); filter: blur(0); } }
+.prompt .blank { transition: background 0.3s; }
+@media (prefers-reduced-motion: reduce) { .sparkles, .hint-btn.used, .hint-text, .opt.gone { animation: none !important; } }
+
+/* 設定分頁 */
+.tabs { display: flex; gap: 6px; background: rgba(255, 255, 255, 0.75); padding: 5px; border-radius: 999px; box-shadow: var(--shadow); }
+.tab { flex: 1; border: 0; background: none; border-radius: 999px; padding: 10px 6px; font: inherit; font-weight: 800; color: var(--muted); cursor: pointer; }
+.tab.on { background: var(--teal); color: #fff; box-shadow: 0 3px 0 var(--teal-dark); }
+.card h2 + .chips { margin-bottom: 6px; }
+.file-btn { display: block; text-align: center; position: relative; margin-top: 10px; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.card .btn + .btn, .card .btn + .file-btn, .card .file-btn + .btn { margin-top: 10px; }

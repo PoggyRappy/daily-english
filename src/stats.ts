@@ -90,3 +90,50 @@ export function weeklyReport(sessions: SessionRecord[], today: string): WeeklyRe
     topWrongTopics: wrongGrammarTopics(sessions, from, today).slice(0, 3),
   };
 }
+
+// ---------- 某一天的摘要（首頁點日期時看） ----------
+
+export interface RoundSummary {
+  id: number;
+  xp: number;
+  accuracy: number | null;
+  words: { word: string; meaning: string; correct: boolean | null; hinted: boolean }[];
+  reviews: { word: string; correct: boolean }[];
+  grammar: { topic: string; question: string; correct: boolean | null }[];
+}
+
+export interface DaySummary {
+  date: string;
+  rounds: RoundSummary[];
+  xp: number;
+  accuracy: number | null;
+}
+
+export function daySummary(sessions: SessionRecord[], date: string): DaySummary {
+  const done = sessions.filter((s) => s.completed && s.date === date && s.content);
+  const rounds = done.map((s): RoundSummary => {
+    const results = s.results ?? [];
+    const find = (kind: ItemResult['kind'], ref: string) =>
+      results.find((r) => r.kind === kind && r.ref.toLowerCase() === ref.toLowerCase());
+    return {
+      id: s.id,
+      xp: s.xp,
+      accuracy: accuracy(results),
+      words: s.content!.words.map((w) => {
+        const r = find('new', w.word);
+        return { word: w.word, meaning: w.meaning_zh, correct: r ? r.correct : null, hinted: !!r?.hinted };
+      }),
+      reviews: results.filter((r) => r.kind === 'review').map((r) => ({ word: r.ref, correct: r.correct })),
+      grammar: s.content!.grammar.map((g) => {
+        const r = find('grammar', g.id);
+        return { topic: g.topic, question: g.question, correct: r ? r.correct : null };
+      }),
+    };
+  });
+  return {
+    date,
+    rounds,
+    xp: rounds.reduce((a, r) => a + r.xp, 0),
+    accuracy: accuracy(done.flatMap((s) => s.results ?? [])),
+  };
+}

@@ -209,6 +209,8 @@ export interface AppSettings extends GenerateSettings {
   provider: Provider; // 出題用的 AI 服務
   difficulty: number; // 1–5；c1Ratio 跟著它走
   autoDifficulty: boolean; // 依答對率自動調整難度
+  sound: boolean; // 答題音效
+  vibrate: boolean; // 答題震動
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -217,6 +219,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   provider: 'gemini',
   difficulty: 3,
   autoDifficulty: true,
+  sound: true,
+  vibrate: true,
 };
 
 /** 舊設定只有 C1 比例：換成最接近的難度。 */
@@ -242,6 +246,8 @@ export async function loadSettings(): Promise<AppSettings> {
     c1Ratio: C1_BY_DIFFICULTY[difficulty - 1],
     difficulty,
     autoDifficulty: typeof s.autoDifficulty === 'boolean' ? s.autoDifficulty : DEFAULT_APP_SETTINGS.autoDifficulty,
+    sound: typeof s.sound === 'boolean' ? s.sound : DEFAULT_APP_SETTINGS.sound,
+    vibrate: typeof s.vibrate === 'boolean' ? s.vibrate : DEFAULT_APP_SETTINGS.vibrate,
     reminderTime: typeof s.reminderTime === 'string' ? s.reminderTime : DEFAULT_APP_SETTINGS.reminderTime,
     provider: isProvider(s.provider) ? s.provider : DEFAULT_APP_SETTINGS.provider,
   };
@@ -264,4 +270,61 @@ export async function setApiKey(provider: Provider, key: string): Promise<void> 
   const k = normalizeKey(key);
   if (k) await db.put('kv', k, `apiKey:${provider}`);
   else await db.delete('kv', `apiKey:${provider}`);
+}
+
+// ---------- 備份 ----------
+
+/** 備份檔的格式。不含 API 金鑰。 */
+export interface Backup {
+  app: 'DE';
+  version: 3;
+  exportedAt: string;
+  settings: AppSettings;
+  words: StoredWord[];
+  lessons: Session[];
+  flags: Flag[];
+}
+
+export async function exportBackup(): Promise<Backup> {
+  const db = await getDb();
+  const [settings, words, lessons, flags] = await Promise.all([
+    loadSettings(),
+    db.getAll('words'),
+    db.getAll('lessons'),
+    db.getAll('flags'),
+  ]);
+  return { app: 'DE', version: 3, exportedAt: new Date().toISOString(), settings, words, lessons, flags };
+}
+
+/** 檢查備份檔的內容，有問題回傳原因。 */
+export function backupError(data: unknown): string | null {
+  const b = data as Partial<Backup> | null;
+  if (!b || typeof b !== 'object' || b.app !== 'DE') return '這不是 DE 的備份檔。';
+  if (b.version !== 3) return '備份檔的版本不支援。';
+  if (!Array.isArray(b.words) || !Array.isArray(b.lessons) || !Array.isArray(b.flags)) return '備份檔內容不完整。';
+  if (b.words.some((w) => typeof w?.key !== 'string' || !w.word)) return '備份檔裡的單字資料有誤。';
+  if (b.lessons.some((l) => typeof l?.id !== 'number' || typeof l.date !== 'string')) return '備份檔裡的練習紀錄有誤。';
+  return null;
+}
+
+/** 用備份取代目前的學習紀錄和設定（API 金鑰保留不動）。 */
+export async function importBackup(data: Backup): Promise<void> {
+  const err = backupError(data);
+  if (err) throw new Error(err);
+  const db = await getDb();
+  const tx = db.transaction(['words', 'lessons', 'flags', 'kv'], 'readwrite');
+  await Promise.all([tx.objectStore('words').clear(), tx.objectStore('lessons').clear(), tx.objectStore('flags').clear()]);
+  for (const w of data.words) await tx.objectStore('words').put(w);
+  for (const l of data.lessons) await tx.objectStore('lessons').put(l);
+  for (const f of data.flags) await tx.objectStore('flags').put(f);
+  if (data.settings) await tx.objectStore('kv').put({ ...data.settings }, 'settings');
+  await tx.done;
+}
+
+/** 清除所有學習紀錄（單字、練習、回報）；設定和 API 金鑰保留。 */
+export async function clearRecords(): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(['words', 'lessons', 'flags'], 'readwrite');
+  await Promise.all([tx.objectStore('words').clear(), tx.objectStore('lessons').clear(), tx.objectStore('flags').clear()]);
+  await tx.done;
 }

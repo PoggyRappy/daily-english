@@ -1,5 +1,5 @@
 import type { ItemResult } from '../schema';
-import { accuracy, weakPoints, weeklyReport, type SessionRecord } from '../stats';
+import { accuracy, daySummary, weakPoints, weeklyReport, type SessionRecord } from '../stats';
 import { validContent } from '../__fixtures__/content';
 
 let nextId = 1;
@@ -47,4 +47,20 @@ describe('週報（用假資料手算比對）', () => {
     expect(weakPoints(sessions, '2026-12-19')).toEqual(['present perfect', 'relative clauses']);
     expect(weakPoints([...sessions, lesson('2026-12-19', ['G3'], 0)], '2026-12-19')).toContain('passive voice');
   });
+});
+
+test('某一天的摘要：每一輪的單字、複習、文法對錯', () => {
+  const a = lesson('2026-12-19', ['G1'], 1);
+  a.results!.push({ kind: 'review', ref: 'candid', type: 'spell', correct: true });
+  a.results![1] = { ...a.results![1], hinted: true };
+  const b = lesson('2026-12-19', [], 0);
+  const other = lesson('2026-12-18', [], 0);
+  const s = daySummary([a, b, other, lesson('2026-12-19', [], 0, false)], '2026-12-19');
+  expect(s.rounds.map((r) => r.id)).toEqual([a.id, b.id]);
+  expect(s.xp).toBe(200);
+  expect(s.rounds[0].words[0]).toMatchObject({ word: 'meticulous', correct: false });
+  expect(s.rounds[0].words[1]).toMatchObject({ word: 'ubiquitous', correct: true, hinted: true });
+  expect(s.rounds[0].reviews).toEqual([{ word: 'candid', correct: true }]);
+  expect(s.rounds[0].grammar[0]).toMatchObject({ topic: 'present perfect', correct: false });
+  expect(daySummary([a], '2026-12-17').rounds).toEqual([]);
 });

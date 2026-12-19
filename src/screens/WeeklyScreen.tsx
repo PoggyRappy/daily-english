@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { fromDateKey, todayKey } from '../dates';
-import { allSessions, listFlags, loadSettings, saveSettings, type AppSettings, type Flag } from '../db';
-import { C1_BY_DIFFICULTY, DIFFICULTY_NAMES, streak } from '../game';
+import { allSessions, listFlags, type Flag } from '../db';
+import { streak } from '../game';
 import { weeklyReport, type DayStat, type WeeklyReport } from '../stats';
-import { Button, TopBar } from '../ui';
+import { TopBar } from '../ui';
 
-const WORD_OPTIONS = [5, 8, 10, 12, 15];
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 
 const md = (key: string) => {
@@ -16,26 +15,19 @@ const md = (key: string) => {
 export function WeeklyScreen(props: { onExit: () => void }) {
   const [report, setReport] = useState<WeeklyReport | null>(null);
   const [streakDays, setStreakDays] = useState(0);
-  const [settings, setSettings] = useState<AppSettings | null>(null);
   const [flags, setFlags] = useState<Flag[]>([]);
-  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     (async () => {
       const today = todayKey();
-      const [sessions, s, f] = await Promise.all([allSessions(), loadSettings(), listFlags()]);
+      const [sessions, f] = await Promise.all([allSessions(), listFlags()]);
       setReport(weeklyReport(sessions, today));
       setStreakDays(streak(new Set(sessions.filter((x) => x.completed).map((x) => x.date)), today));
-      setSettings(s);
       setFlags(f);
     })();
   }, []);
 
-  if (!report || !settings) return null;
-  const update = (patch: Partial<AppSettings>) => {
-    setSettings({ ...settings, ...patch });
-    setSaved(false);
-  };
+  if (!report) return null;
 
   return (
     <div className="page">
@@ -113,47 +105,9 @@ export function WeeklyScreen(props: { onExit: () => void }) {
         </p>
       </div>
 
-      <div className="card">
-        <h2>難度</h2>
-        <div className="chips">
-          {DIFFICULTY_NAMES.map((name, i) => (
-            <button
-              key={name}
-              className={`pick ${settings.difficulty === i + 1 ? 'on' : ''}`}
-              onClick={() => update({ difficulty: i + 1, c1Ratio: C1_BY_DIFFICULTY[i] })}
-            >
-              {i + 1} {name}
-            </button>
-          ))}
-        </div>
-        <p className="muted">
-          難度 {settings.difficulty}：C1 單字約 {Math.round(C1_BY_DIFFICULTY[settings.difficulty - 1] * 100)}%，文法也會跟著變難。
-        </p>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={settings.autoDifficulty}
-            onChange={(e) => update({ autoDifficulty: e.target.checked })}
-          />
-          自動調整：一關答對 85% 以上升一級，未滿 60% 降一級
-        </label>
-        <h2 style={{ marginTop: 14 }}>每關單字數</h2>
-        <div className="chips" style={{ marginBottom: 14 }}>
-          {WORD_OPTIONS.map((v) => (
-            <button key={v} className={`pick ${settings.wordsPerDay === v ? 'on' : ''}`} onClick={() => update({ wordsPerDay: v })}>
-              {v}
-            </button>
-          ))}
-        </div>
-        <Button
-          onClick={async () => {
-            await saveSettings(settings);
-            setSaved(true);
-          }}
-        >
-          {saved ? '已儲存 ✓（下一份新題目開始套用）' : '儲存'}
-        </Button>
-      </div>
+      <p className="muted" style={{ textAlign: 'center' }}>
+        難度和每輪單字數已移到「設定 → 其他」。
+      </p>
 
       {flags.length > 0 && (
         <div className="card">

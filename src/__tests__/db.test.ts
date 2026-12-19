@@ -2,6 +2,10 @@ import 'fake-indexeddb/auto';
 import { addDays } from '../dates';
 import {
   addFlag,
+  backupError,
+  clearRecords,
+  exportBackup,
+  importBackup,
   addLesson,
   allSessions,
   allWords,
@@ -111,15 +115,40 @@ test('標記有問題、設定與金鑰', async () => {
 
   expect(await loadSettings()).toEqual({
     wordsPerDay: 10, c1Ratio: 0.5, reminderTime: '21:00', provider: 'gemini', difficulty: 3, autoDifficulty: true,
+    sound: true, vibrate: true,
   });
-  await saveSettings({ wordsPerDay: 8, c1Ratio: 0, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false });
+  await saveSettings({ wordsPerDay: 8, c1Ratio: 0, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false, sound: false, vibrate: true });
   // C1 比例跟著難度走
   expect(await loadSettings()).toEqual({
     wordsPerDay: 8, c1Ratio: 0.3, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false,
+    sound: false, vibrate: true,
   });
 
   await setApiKey('gemini', '  AIza-test  ');
   expect(await getApiKey('gemini')).toBe('AIza-test');
   await setApiKey('gemini', '');
   expect(await getApiKey('gemini')).toBeNull();
+});
+
+test('備份：匯出再匯入可還原紀錄，不含 API 金鑰；清除紀錄保留設定與金鑰', async () => {
+  const c = validContent();
+  const l = await addLesson(c, today);
+  await completeLesson(l.id, today, [], 40);
+  await saveLearnedWords(c.words.slice(0, 2), today, []);
+  await addFlag(today, 'word', 'candid', 'x');
+  await setApiKey('gemini', 'AIza-secret');
+  const backup = await exportBackup();
+  expect(JSON.stringify(backup)).not.toContain('AIza-secret');
+  expect(backupError(backup)).toBeNull();
+  expect(backupError({ app: 'other' })).toContain('不是');
+
+  await clearRecords();
+  expect(await allSessions()).toEqual([]);
+  expect(await allWords()).toEqual([]);
+  expect(await getApiKey('gemini')).toBe('AIza-secret');
+
+  await importBackup(JSON.parse(JSON.stringify(backup)));
+  expect((await allSessions()).map((s) => s.xp)).toEqual([40]);
+  expect(await allWords()).toHaveLength(2);
+  expect(await listFlags()).toHaveLength(1);
 });
