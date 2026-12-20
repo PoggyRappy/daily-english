@@ -117,23 +117,43 @@ describe('IELTS 程度、主題字、拼字題', () => {
     expect(validateDailyContent(c, [], { wordsPerDay: 10, difficulty: 3, themes }).ok).toBe(false);
   });
 
-  test('拼字題句子要用到單字、和例句不同；near 至少 1 個且不能是答案', () => {
+  test('拼字題句子要用到單字、和例句不同；accepted 不能是答案', () => {
     const c = validContent();
     c.words[0].fill!.sentence = c.words[0].example;
     c.words[1].fill!.sentence = 'This sentence does not use the target word at all.';
-    c.words[2].fill!.near = [];
     c.words[3].fill!.accepted = ['resilient'];
-    c.words[4].fill!.near = [{ word: 'scrutinized', reason_zh: 'x' }];
     const r = validateDailyContent(c, []);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       const e = r.errors.join('\n');
       expect(e).toMatch('meticulous 的 fill.sentence 要和 example 不同');
       expect(e).toMatch('fill.sentence 沒有用到單字：ubiquitous');
-      expect(e).toMatch('pragmatic 的 fill.near 應為 1–3 個');
       expect(e).toMatch('resilient 的 fill.accepted');
-      expect(e).toMatch('scrutinize 的 fill.near 不能');
     }
+  });
+
+  test('near 不合格的直接拿掉，不會讓整份題目重做；衍生字（-ion、-ly）可以當 near', () => {
+    const c = validContent();
+    const w = c.words[4]; // scrutinize
+    w.fill!.near = [
+      { word: 'scrutinized', reason_zh: '詞形變化，不算 near' },
+      { word: 'scrutiny', reason_zh: '這是名詞，空格要動詞' },
+      { word: 'examine', reason_zh: '' },
+    ];
+    c.words[2].fill!.near = [];
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.content.words[4].fill!.near.map((n) => n.word)).toEqual(['scrutiny']);
+      expect(r.content.words[2].fill!.near).toEqual([]);
+    }
+  });
+
+  test('實際失敗的例子：celebrate 配 celebration、frequent 配 frequently 都要通過', async () => {
+    const { inflections } = await import('../validate');
+    expect(inflections('celebrate')).not.toContain('celebration');
+    expect(inflections('frequent')).not.toContain('frequently');
+    expect(inflections('celebrate')).toContain('celebrated');
   });
 });
 

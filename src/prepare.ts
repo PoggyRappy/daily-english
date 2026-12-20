@@ -1,6 +1,5 @@
-// 準備下一關的題目：已經有還沒玩的就直接用，沒有就呼叫 AI 產生並存起來。
-// 同時只會有一個請求；首頁一打開就開始準備，每玩完一關也會先把下一關準備好，
-// 所以大多數時候按下開始就不用等。
+// 預先準備題目：手上一直保持 3 套還沒玩的題目，玩完一套就在背景補下一套，按「開始」不用等。
+// 同時只會有一個 AI 請求，一套一套依序產生。
 import { createCaller } from './ai/providers';
 import { generateDaily } from './daily';
 import { todayKey } from './dates';
@@ -8,8 +7,13 @@ import { addLesson, allSessions, getApiKey, loadSettings, pendingLesson, wordsTo
 import { recentTopics, weakPoints } from './stats';
 import { pickThemes } from './themes';
 
+/** 手上要保持幾套還沒玩的題目。 */
+export const BUFFER_SIZE = 3;
+
 let inflight: Promise<Session> | null = null;
+let filling: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((fn) => fn());
 
 export function onPrepareChange(fn: () => void): () => void {
   listeners.add(fn);
@@ -20,17 +24,20 @@ export function isPreparing(): boolean {
   return inflight !== null;
 }
 
-export function ensureNextLesson(): Promise<Session> {
+export async function readyCount(): Promise<number> {
+  return (await allSessions()).filter((s) => !s.completed && s.content).length;
+}
+
+/** 呼叫 AI 產生一套新題目並存起來。 */
+function generateOne(): Promise<Session> {
   if (inflight) return inflight;
   const p = (async () => {
-    const pending = await pendingLesson();
-    if (pending) return pending;
     const today = todayKey();
     const [avoid, sessions, settings] = await Promise.all([wordsToAvoid(), allSessions(), loadSettings()]);
     const key = await getApiKey(settings.provider);
     const themes = pickThemes(today, settings.wordsPerDay);
     const content = await generateDaily(createCaller(settings.provider, key), {
-      learnedWords: avoid,
+      learnedWords: avoid, // 已學過的字，加上準備好還沒玩的
       weakPoints: weakPoints(sessions, today),
       recentTopics: recentTopics(sessions),
       settings: { ...settings, themes },
@@ -38,10 +45,30 @@ export function ensureNextLesson(): Promise<Session> {
     return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today, settings.difficulty);
   })();
   inflight = p;
-  listeners.forEach((fn) => fn());
+  notify();
   p.finally(() => {
     inflight = null;
-    listeners.forEach((fn) => fn());
+    notify();
+  }).catch(() => {});
+  return p;
+}
+
+/** 下一套要玩的題目：有準備好的就用最早的那套，沒有才當場產生。 */
+export async function ensureNextLesson(): Promise<Session> {
+  const pending = await pendingLesson();
+  if (pending) return pending;
+  return generateOne();
+}
+
+/** 在背景把題目補到 BUFFER_SIZE 套；產生失敗就停下來，把錯誤丟出去。 */
+export function fillBuffer(): Promise<void> {
+  if (filling) return filling;
+  const p = (async () => {
+    while ((await readyCount()) < BUFFER_SIZE) await generateOne();
+  })();
+  filling = p;
+  p.finally(() => {
+    filling = null;
   }).catch(() => {});
   return p;
 }

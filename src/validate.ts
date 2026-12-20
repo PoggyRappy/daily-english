@@ -46,6 +46,45 @@ export function wordForms(word: string): string[] {
   return [...forms];
 }
 
+/**
+ * 只算同一個字的屈折變化（複數、過去式、進行式…），不含 -ly、-ion、-er 這類衍生字。
+ * 拼字題的 near 正好可以是衍生字（例如 celebrate 的空格打 celebration：詞性不對），所以要用這個比較嚴格的版本。
+ */
+export function inflections(word: string): string[] {
+  const w = word.toLowerCase().trim();
+  const forms = new Set([w, `${w}s`, `${w}es`, `${w}ed`, `${w}d`, `${w}ing`]);
+  if (w.endsWith('e')) forms.add(`${w.slice(0, -1)}ing`);
+  if (/[^aeiou]y$/.test(w)) ['ies', 'ied'].forEach((x) => forms.add(w.slice(0, -1) + x));
+  if (/[^aeiou][aeiou][bdgklmnprt]$/.test(w)) {
+    const last = w[w.length - 1];
+    forms.add(`${w}${last}ed`);
+    forms.add(`${w}${last}ing`);
+  }
+  return [...forms];
+}
+
+/**
+ * 拼字題的 near 是附加的提醒，不值得為了它整份重做：
+ * 不合格的（空的、單字本身的詞形、和 accepted 重複、沒有理由）直接拿掉，回傳拿掉後的內容。
+ */
+export function dropBadNear(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { words?: unknown }).words)) return raw;
+  const c = raw as { words: { word?: unknown; fill?: { accepted?: unknown; near?: unknown } }[] };
+  return {
+    ...c,
+    words: c.words.map((w) => {
+      if (!w || typeof w.word !== 'string' || !w.fill || !Array.isArray(w.fill.near)) return w;
+      const forms = inflections(w.word);
+      const acc = Array.isArray(w.fill.accepted) ? w.fill.accepted.map((a) => String(a).toLowerCase().trim()) : [];
+      const near = (w.fill.near as { word?: unknown; reason_zh?: unknown }[]).filter((m) => {
+        const nw = typeof m?.word === 'string' ? m.word.toLowerCase().trim() : '';
+        return nw && typeof m.reason_zh === 'string' && m.reason_zh.trim() && !forms.includes(nw) && !acc.includes(nw);
+      });
+      return { ...w, fill: { ...w.fill, near: near.slice(0, 3) } };
+    }),
+  };
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -91,7 +130,7 @@ export function validateDailyContent(
   learnedWords: string[],
   settings: GenerateSettings = DEFAULT_SETTINGS,
 ): { ok: true; content: DailyContent } | { ok: false; errors: string[] } {
-  const parsed = DailyContentSchema.safeParse(raw);
+  const parsed = DailyContentSchema.safeParse(dropBadNear(raw));
   if (!parsed.success) {
     return { ok: false, errors: parsed.error.issues.map((i) => `結構錯誤 ${i.path.join('.')}: ${i.message}`) };
   }
@@ -141,16 +180,11 @@ export function validateDailyContent(
       errors.push(`${w.word} 的 fill.sentence 要和 example 不同`);
     const fn = countWords(f.sentence);
     if (fn < 5 || fn > 30) errors.push(`fill.sentence 應為一句約 8–20 字的句子（${w.word}：${fn} 字）`);
-    const forms = wordForms(key);
+    const forms = inflections(key);
     const acc = f.accepted.map((a) => a.toLowerCase().trim());
     if (acc.length > 3 || acc.some((a) => !a || forms.includes(a)))
       errors.push(`${w.word} 的 fill.accepted 最多 3 個，不能是空的或單字本身（${f.accepted.join(', ')}）`);
-    if (f.near.length < 1 || f.near.length > 3) errors.push(`${w.word} 的 fill.near 應為 1–3 個，實際 ${f.near.length}`);
-    for (const m of f.near) {
-      const nw = m.word.toLowerCase().trim();
-      if (!nw || forms.includes(nw) || acc.includes(nw) || !m.reason_zh.trim())
-        errors.push(`${w.word} 的 fill.near 不能是空的、單字本身或 accepted 裡的字，且要有 reason_zh（${m.word}）`);
-    }
+    // near 不合格的已在 dropBadNear 拿掉；全部拿掉也可以，只是少了提醒
   }
 
   // 文法題

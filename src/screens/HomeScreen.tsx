@@ -4,7 +4,7 @@ import { PROVIDERS } from '../ai/providers';
 import { addDays, fromDateKey, todayKey } from '../dates';
 import { allSessions, dueWords, getApiKey, loadSettings, type AppSettings, type Session } from '../db';
 import { levelInfo, streak } from '../game';
-import { ensureNextLesson, isPreparing, onPrepareChange } from '../prepare';
+import { BUFFER_SIZE, ensureNextLesson, fillBuffer, isPreparing, onPrepareChange } from '../prepare';
 import { shouldRemindNow } from '../reminder';
 import { Icon, THEME_ICON } from '../icons';
 import { MyMascot, refreshPlayer, usePlayer } from '../player';
@@ -47,10 +47,22 @@ export function HomeScreen(props: {
     setError('');
     ensureNextLesson()
       .then(() => load())
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .then(() => fillBuffer())
+      .catch(async (e) => {
+        // 已經有準備好的題目就先不打擾，下一次補題時會再試
+        const { sessions } = await load();
+        if (!sessions.some((s) => !s.completed && s.content)) setError(e instanceof Error ? e.message : String(e));
+      });
   }, [load]);
 
-  useEffect(() => onPrepareChange(() => setPreparing(isPreparing())), []);
+  useEffect(
+    () =>
+      onPrepareChange(() => {
+        setPreparing(isPreparing());
+        if (!isPreparing()) void load(); // 每產生完一套就更新「已準備幾套」
+      }),
+    [load],
+  );
 
   useEffect(() => {
     (async () => {
@@ -66,7 +78,8 @@ export function HomeScreen(props: {
   const todayDone = done.filter((s) => s.date === today);
   const completed = new Set(done.map((s) => s.date));
   const doneToday = todayDone.length > 0;
-  const next = data.sessions.find((s) => !s.completed && s.content);
+  const readyList = data.sessions.filter((s) => !s.completed && s.content);
+  const next = readyList[0];
   const ready = !!next;
   const totalXp = done.reduce((a, s) => a + s.xp, 0);
   const lv = levelInfo(totalXp);
@@ -158,6 +171,9 @@ export function HomeScreen(props: {
               )}
               {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法與片語
               {data.due > 0 ? `・${data.due} 個複習` : ''}・每答對一題 +10 XP
+            </p>
+            <p className="muted small ready-count">
+              已準備 {readyList.length} 套題目{preparing && readyList.length < BUFFER_SIZE ? '，正在準備下一套…' : ''}
             </p>
           </>
         ) : data.hasKey ? (

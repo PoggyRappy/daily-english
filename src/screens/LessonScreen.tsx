@@ -39,7 +39,7 @@ import {
   type HintState,
 } from '../lesson';
 import { fx, setFxPrefs } from '../fx';
-import { ensureNextLesson } from '../prepare';
+import { ensureNextLesson, fillBuffer } from '../prepare';
 import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
 import { Button, FlagButton, Loading, speak } from '../ui';
@@ -132,8 +132,8 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     });
     void refreshPlayer();
     fx('done');
-    // 先把下一輪準備好，想再挑戰就不用等
-    ensureNextLesson().catch(() => {});
+    // 玩完一套就在背景補題，手上保持 3 套
+    fillBuffer().catch(() => {});
   }
 
   function next() {

@@ -59,9 +59,12 @@ export function weakPoints(sessions: SessionRecord[], today: string): string[] {
     .slice(0, 2);
 }
 
-/** 最近 n 輪考過的文法點（不含片語），請 AI 換別的點出題。 */
+/**
+ * 最近 n 輪考過的文法點（不含片語），請 AI 換別的點出題。
+ * 包含已經準備好、還沒玩的輪，預先準備的幾套之間才不會考一樣的點。
+ */
 export function recentTopics(sessions: SessionRecord[], n = 3): string[] {
-  const done = sessions.filter((s) => s.completed && s.content).sort((a, b) => b.id - a.id).slice(0, n);
+  const done = sessions.filter((s) => s.content).sort((a, b) => b.id - a.id).slice(0, n);
   const set = new Set<string>();
   for (const s of done) for (const g of s.content!.grammar) if (g.format !== 'idiom') set.add(g.topic.trim().toLowerCase());
   return [...set];

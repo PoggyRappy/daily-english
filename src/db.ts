@@ -165,7 +165,7 @@ export async function getLesson(id: number): Promise<Session | null> {
   return (await db.get('lessons', id)) ?? null;
 }
 
-/** 已經產生、還沒完成的下一關（最多一關）。 */
+/** 已經產生、還沒完成的下一關（有好幾套時取最早的）。 */
 export async function pendingLesson(): Promise<Session | null> {
   return (await allSessions()).find((s) => !s.completed && s.content) ?? null;
 }
