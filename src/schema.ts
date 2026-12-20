@@ -28,19 +28,31 @@ export const WordSchema = z.object({
 /** 給 AI 的結構：theme 和 fill 都必填。 */
 export const GenWordSchema = WordSchema.extend({ theme: z.string(), fill: FillSchema });
 
+/**
+ * 文法區的題型：
+ * choice 選出填入空格的字；error 找出句子裡錯的部分；verb 依括號裡的原形打出正確動詞形式；idiom 選出片語在句子裡的意思。
+ */
+export const GRAMMAR_FORMATS = ['choice', 'error', 'verb', 'idiom'] as const;
+export type GrammarFormat = (typeof GRAMMAR_FORMATS)[number];
+
 export const GrammarSchema = z.object({
   id: z.string(),
-  topic: z.string(),
+  format: z.enum(GRAMMAR_FORMATS).optional(), // 舊資料沒有，視為 choice
+  topic: z.string(), // 文法點英文名稱；idiom 題放片語本身
   question: z.string(),
-  options: z.array(z.string()),
+  options: z.array(z.string()), // verb 題為空陣列
   answer: z.enum(['A', 'B', 'C', 'D']),
+  accepted: z.array(z.string()).optional(), // verb：可接受的答案；error：錯的部分改正後的寫法
   explanation_zh: z.string(),
   explanation_en: z.string(),
 });
 
+/** 給 AI 的結構：format 和 accepted 必填。 */
+export const GenGrammarSchema = GrammarSchema.extend({ format: z.enum(GRAMMAR_FORMATS), accepted: z.array(z.string()) });
+
 export const DailyContentSchema = z.object({
   words: z.array(GenWordSchema),
-  grammar: z.array(GrammarSchema),
+  grammar: z.array(GenGrammarSchema),
 });
 
 /** 這一輪混入的主題（程式依日期決定，存在練習紀錄裡給畫面顯示）。 */
@@ -61,7 +73,7 @@ export interface DailyContent {
 export type Choice = 'A' | 'B' | 'C' | 'D';
 
 /** 練習題的種類。 */
-export type ExerciseType = 'cloze' | 'zh2en' | 'spell' | 'grammar';
+export type ExerciseType = 'cloze' | 'zh2en' | 'spell' | 'grammar' | 'error' | 'verb' | 'idiom';
 
 /** 一題的作答結果（只記第一次作答）。 */
 export interface ItemResult {

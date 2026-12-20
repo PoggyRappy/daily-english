@@ -18,6 +18,7 @@ import {
   buildLesson,
   checkAnswer,
   judgeSpelling,
+  isTyped,
   hintState,
   maxHints,
   retryExercise,
@@ -128,7 +129,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   function check(ex: Exercise, value: string, retry: boolean) {
     let correct: boolean;
     let note: string | undefined;
-    if (ex.type === 'spell') {
+    if (isTyped(ex)) {
       const r = judgeSpelling(ex, value, typoUsed);
       if (r.verdict === 'near' || r.verdict === 'typo') {
         // 不算錯：說明為什麼不適合，讓使用者再想一次
@@ -266,7 +267,52 @@ const TITLES: Record<Exercise['type'], string> = {
   zh2en: '這個中文是哪個英文字？',
   spell: '拼出空格裡的字',
   grammar: '選出正確的文法',
+  error: '找出句子裡錯誤的部分',
+  verb: '寫出括號裡動詞的正確形式',
+  idiom: '這個片語在句子裡是什麼意思？',
 };
+
+const MARKS = ['①', '②', '③', '④'];
+
+/** 找錯誤題：在句子裡依序標出 4 個選項的位置。 */
+function ErrorSentence(props: { text: string; parts: string[]; locked: boolean; answer: string; choice: string }) {
+  const nodes: import('react').ReactNode[] = [];
+  let from = 0;
+  props.parts.forEach((p, i) => {
+    const at = props.text.indexOf(p, from);
+    if (at < 0) return;
+    nodes.push(props.text.slice(from, at));
+    let cls = 'seg';
+    if (props.locked && p === props.answer) cls += ' bad';
+    else if (!props.locked && p === props.choice) cls += ' sel';
+    nodes.push(
+      <span key={i} className={cls}>
+        <sup>{MARKS[i]}</sup>
+        {p}
+      </span>,
+    );
+    from = at + p.length;
+  });
+  nodes.push(props.text.slice(from));
+  return (
+    <div className="prompt" lang="en">
+      {nodes}
+    </div>
+  );
+}
+
+/** 片語題：把句子裡的片語標出來。 */
+function IdiomSentence(props: { text: string; idiom: string }) {
+  const at = props.text.toLowerCase().indexOf(props.idiom.toLowerCase());
+  if (at < 0) return <div className="prompt" lang="en">{props.text}</div>;
+  return (
+    <div className="prompt" lang="en">
+      {props.text.slice(0, at)}
+      <mark className="idiom">{props.text.slice(at, at + props.idiom.length)}</mark>
+      {props.text.slice(at + props.idiom.length)}
+    </div>
+  );
+}
 
 function Prompt(props: { text: string; firstLetter?: string | null }) {
   const parts = props.text.split(BLANK);
@@ -295,7 +341,15 @@ function ExerciseView(props: {
   onSubmit: (v: string) => void;
 }) {
   const { ex } = props;
-  const tag = props.retry ? '🔁 再練一次' : ex.kind === 'review' ? '🔄 複習' : ex.kind === 'grammar' ? '📐 文法' : '✨ 新單字';
+  const tag = props.retry
+    ? '🔁 再練一次'
+    : ex.kind === 'review'
+      ? '🔄 複習'
+      : ex.type === 'idiom'
+        ? '💬 片語'
+        : ex.kind === 'grammar'
+          ? '📐 文法'
+          : '✨ 新單字';
   const tagClass = ex.kind === 'review' ? 'review' : ex.kind === 'grammar' ? 'grammar' : '';
   return (
     <>
@@ -310,6 +364,10 @@ function ExerciseView(props: {
             <div className="zh-big">{ex.prompt}</div>
             <p className="muted">{ex.hint}</p>
           </>
+        ) : ex.type === 'error' ? (
+          <ErrorSentence text={ex.prompt} parts={ex.options!} locked={props.locked} answer={ex.answer} choice={props.choice} />
+        ) : ex.type === 'idiom' ? (
+          <IdiomSentence text={ex.prompt} idiom={ex.idiom ?? ''} />
         ) : (
           <>
             <Prompt text={ex.prompt} firstLetter={props.hint.firstLetter} />
@@ -327,7 +385,7 @@ function ExerciseView(props: {
           </p>
         )}
       </div>
-      {ex.type === 'spell' ? (
+      {isTyped(ex) ? (
         <input
           className="spell-input"
           lang="en"
@@ -356,11 +414,12 @@ function ExerciseView(props: {
             return (
               <button
                 key={o}
-                lang="en"
+                lang={ex.type === 'idiom' ? 'zh-Hant' : 'en'}
                 className={`opt ${cls} ${gone ? 'gone' : ''}`}
                 disabled={props.locked || gone}
                 onClick={() => props.onChoice(o)}
               >
+                {ex.type === 'error' && <b className="mark">{MARKS[ex.options!.indexOf(o)]}</b>}
                 {o}
               </button>
             );
@@ -390,7 +449,12 @@ function Feedback(props: { ex: Exercise; correct: boolean; note?: string; date: 
         </div>
       </div>
       {props.note && <p className="fb-note">{props.note}</p>}
-      {!correct && (
+      {ex.type === 'error' && ex.correction && (
+        <p>
+          錯在 <b lang="en">{ex.answer}</b>，應改成 <b lang="en">{ex.correction}</b>
+        </p>
+      )}
+      {!correct && ex.type !== 'error' && (
         <p>
           正確答案：<b lang="en">{ex.answer}</b>
         </p>

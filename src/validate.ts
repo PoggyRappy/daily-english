@@ -1,6 +1,6 @@
 // 檢查 AI 產生的每日內容是否符合 prompts/daily.md 的 <限制>。
 // 只擋會讓 App 出錯或違反學習規則的問題；字數等「大約」的要求放寬檢查，避免一直重試。
-import { CEFR, DailyContentSchema, type DailyContent } from './schema';
+import { CEFR, GRAMMAR_FORMATS, type GrammarFormat, DailyContentSchema, type DailyContent } from './schema';
 import { levelCounts } from './game';
 import type { ThemePick } from './themes';
 
@@ -11,8 +11,12 @@ export interface GenerateSettings {
   themes?: ThemePick[]; // 這一輪要混入的主題單字
 }
 
-/** 每關的文法題數。 */
-export const GRAMMAR_COUNT = 4;
+/** 每輪文法區各題型的題數：填空選擇 2、找錯誤 1、動詞形式 1、片語意思 1。 */
+export const GRAMMAR_PLAN: Record<GrammarFormat, number> = { choice: 2, error: 1, verb: 1, idiom: 1 };
+export const GRAMMAR_COUNT = Object.values(GRAMMAR_PLAN).reduce((a, b) => a + b, 0);
+
+const stripOption = (o: string) => o.replace(/^\s*[A-D][.)、:：]\s*/, '').trim();
+const blanks = (q: string) => (q.match(/_{2,}/g) ?? []).length;
 
 export const DEFAULT_SETTINGS: GenerateSettings = { wordsPerDay: 10, difficulty: 3 };
 
@@ -151,11 +155,45 @@ export function validateDailyContent(
 
   // 文法題
   if (c.grammar.length !== GRAMMAR_COUNT) errors.push(`文法題應為 ${GRAMMAR_COUNT} 題，實際 ${c.grammar.length} 題`);
+  for (const f of GRAMMAR_FORMATS) {
+    const got = c.grammar.filter((g) => g.format === f).length;
+    if (got !== GRAMMAR_PLAN[f]) errors.push(`format 為 ${f} 的題目應為 ${GRAMMAR_PLAN[f]} 題，實際 ${got} 題`);
+  }
   const ids = new Set<string>();
   for (const g of c.grammar) {
     if (ids.has(g.id)) errors.push(`題號重複：${g.id}`);
     ids.add(g.id);
+    const opts = g.options.map(stripOption);
+    if (g.format === 'verb') {
+      if (g.options.length !== 0) errors.push(`${g.id}（verb）的 options 要是空陣列`);
+      if (blanks(g.question) !== 1) errors.push(`${g.id}（verb）的 question 要有正好 1 個 ___ 空格`);
+      if (!/\([A-Za-z][A-Za-z ]*\)/.test(g.question)) errors.push(`${g.id}（verb）的 question 要在括號裡附上動詞原形，例如 (finish)`);
+      if (g.accepted.length < 1 || g.accepted.length > 3 || g.accepted.some((a) => !a.trim()))
+        errors.push(`${g.id}（verb）的 accepted 要有 1–3 個可接受的答案`);
+      continue;
+    }
     if (g.options.length !== 4) errors.push(`${g.id} 應有 4 個選項，實際 ${g.options.length}`);
+    else if (new Set(opts.map((o) => o.toLowerCase())).size !== 4 || opts.some((o) => !o))
+      errors.push(`${g.id} 的 4 個選項不能重複或是空的`);
+    if (g.format === 'choice' && blanks(g.question) !== 1) errors.push(`${g.id}（choice）的 question 要有正好 1 個 ___ 空格`);
+    if (g.format === 'error') {
+      if (blanks(g.question) !== 0) errors.push(`${g.id}（error）的 question 是完整句子，不能有空格`);
+      // 4 個選項要依序出現在句子裡（App 會在句子裡標出這 4 段）
+      let from = 0;
+      for (const o of opts) {
+        const at = g.question.indexOf(o, from);
+        if (at < 0) {
+          errors.push(`${g.id}（error）的選項「${o}」要依序、原封不動地出現在 question 裡`);
+          break;
+        }
+        from = at + o.length;
+      }
+      const wrong = opts['ABCD'.indexOf(g.answer)] ?? '';
+      if (g.accepted.length !== 1 || !g.accepted[0].trim() || g.accepted[0].trim() === wrong)
+        errors.push(`${g.id}（error）的 accepted 要有 1 個：錯的部分改正後的寫法`);
+    }
+    if (g.format === 'idiom' && !g.question.toLowerCase().includes(g.topic.toLowerCase().trim()))
+      errors.push(`${g.id}（idiom）的 topic 是片語本身，要原封不動地出現在 question 裡（${g.topic}）`);
   }
 
   if (errors.length > 0) return { ok: false, errors };

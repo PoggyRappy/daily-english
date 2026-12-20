@@ -34,7 +34,7 @@ export function ensureNextLesson(): Promise<Session> {
       weakPoints: weakPoints(sessions, today),
       settings: { ...settings, themes },
     });
-    return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today);
+    return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today, settings.difficulty);
   })();
   inflight = p;
   listeners.forEach((fn) => fn());

@@ -136,3 +136,38 @@ describe('IELTS 程度、主題字、拼字題', () => {
     }
   });
 });
+
+describe('文法區題型檢查', () => {
+  test('題型數量不對會被拒絕', () => {
+    const c = validContent();
+    c.grammar[4].format = 'choice';
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join('\n')).toMatch('format 為 idiom 的題目應為 1 題，實際 0 題');
+  });
+  test('找錯誤題的選項要依序出現在句子裡，且要附改正寫法', () => {
+    const c = validContent();
+    c.grammar[2].options = ['A. to', 'B. has gone', 'C. the bank', 'D. afternoon'];
+    c.grammar[2].accepted = [];
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors.join('\n')).toMatch('要依序、原封不動地出現在 question 裡');
+      expect(r.errors.join('\n')).toMatch('改正後的寫法');
+    }
+  });
+  test('動詞題要有括號原形、沒有選項；片語要出現在句子裡；選項不能重複', () => {
+    const c = validContent();
+    c.grammar[3].question = 'By next June, she ___ her degree.';
+    c.grammar[4].topic = 'break the ice';
+    c.grammar[0].options = ['A. has lived', 'B. Has lived', 'C. lives', 'D. lived'];
+    const r = validateDailyContent(c, []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      const e = r.errors.join('\n');
+      expect(e).toMatch('括號裡附上動詞原形');
+      expect(e).toMatch('topic 是片語本身');
+      expect(e).toMatch('G1 的 4 個選項不能重複');
+    }
+  });
+});

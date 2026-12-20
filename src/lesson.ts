@@ -21,6 +21,8 @@ export interface Exercise {
   sentence?: string; // 完整句子（念出來、答完顯示用）
   sentenceZh?: string;
   theme?: string; // 主題標籤，例如「🎄 聖誕節」
+  correction?: string; // 找錯誤題：錯的部分正確的寫法
+  idiom?: string; // 片語題：句子裡要標出的片語
   word?: Word;
   grammar?: Grammar;
 }
@@ -165,18 +167,67 @@ function wordExercise(word: Word, type: ExerciseType, kind: 'new' | 'review', po
 const NEW_TYPES: ExerciseType[] = ['cloze', 'zh2en', 'spell'];
 const REVIEW_TYPES: ExerciseType[] = ['spell', 'cloze', 'zh2en'];
 
+const BLANK_RE = /_{2,}/;
+
+/** 空格是不是在句首（句子開頭或句號、問號、驚嘆號之後）。 */
+export function blankStartsSentence(question: string): boolean {
+  const before = question.split(BLANK_RE)[0];
+  return before.trim() === '' || /[.!?]["')\]]?\s*$/.test(before);
+}
+
+/**
+ * 選項的大小寫跟著空格的位置走：句首要大寫（Had I known…），句中要小寫（the film had already…）。
+ * AI 常給錯，例如句首用 had、句中用 Had；I、縮寫（全大寫）不改。
+ */
+export function fitCase(option: string, sentenceStart: boolean): string {
+  if (!option) return option;
+  if (sentenceStart) return option[0].toUpperCase() + option.slice(1);
+  const first = option.split(/[\s'’]/)[0];
+  if (first === 'I' || (first.length > 1 && first === first.toUpperCase())) return option;
+  return option[0].toLowerCase() + option.slice(1);
+}
+
 function grammarExercise(g: Grammar): Exercise {
   const letters = ['A', 'B', 'C', 'D'];
+  const format = g.format ?? 'choice';
+  const opts = g.options.map(stripLetter);
+  const base = { id: `grammar:${g.id}`, kind: 'grammar' as const, ref: g.id, grammar: g };
+  const picked = opts[letters.indexOf(g.answer)] ?? '';
+
+  if (format === 'verb') {
+    const accepted = (g.accepted ?? []).map((a) => a.trim()).filter(Boolean);
+    const start = blankStartsSentence(g.question);
+    const answer = fitCase(accepted[0] ?? '', start);
+    return {
+      ...base,
+      type: 'verb',
+      prompt: g.question.replace(BLANK_RE, BLANK),
+      answer,
+      accept: accepted.map((a) => normalizeTyped(a)),
+      alts: [],
+      near: [],
+    };
+  }
+  if (format === 'error') {
+    return { ...base, type: 'error', prompt: g.question, options: opts, answer: picked, correction: g.accepted?.[0]?.trim() };
+  }
+  if (format === 'idiom') {
+    return { ...base, type: 'idiom', prompt: g.question, options: opts, answer: picked, idiom: g.topic.trim() };
+  }
+  const start = blankStartsSentence(g.question);
+  const fixed = opts.map((o) => fitCase(o, start));
   return {
-    id: `grammar:${g.id}`,
-    kind: 'grammar',
+    ...base,
     type: 'grammar',
-    ref: g.id,
-    prompt: g.question,
-    options: g.options.map(stripLetter),
-    answer: stripLetter(g.options[letters.indexOf(g.answer)] ?? ''),
-    grammar: g,
+    prompt: g.question.replace(BLANK_RE, BLANK),
+    options: fixed,
+    answer: fixed[letters.indexOf(g.answer)] ?? '',
   };
+}
+
+/** 打字題比對前的整理：小寫、去頭尾空白、多個空白變一個、彎引號變直引號。 */
+export function normalizeTyped(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[’‘]/g, "'");
 }
 
 /** 把文法題平均穿插進單字題：每題放在自己那一段裡的隨機位置，不會擠在一起，也不會出現在第一題。 */
@@ -224,7 +275,11 @@ export function buildLesson(
     ...wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng),
     theme: tag(w),
   }));
-  return interleave(shuffle([...reviewEx, ...newEx], rng), shuffle(grammar, rng).map(grammarExercise), rng);
+  // AI 常把正確答案放在 A，選項重新洗牌；找錯誤題的選項要照句子順序，不洗
+  const grammarEx = shuffle(grammar, rng)
+    .map(grammarExercise)
+    .map((e) => (e.options && e.type !== 'error' ? { ...e, options: shuffle(e.options, rng) } : e));
+  return interleave(shuffle([...reviewEx, ...newEx], rng), grammarEx, rng);
 }
 
 /** 答錯後排到最後再練一次：同一種題型重出（選項重新洗牌），文法題原題再做。 */
@@ -247,7 +302,12 @@ export interface HintState {
 
 /** 這題最多可以按幾次提示：拼字題每次多給一個字母（留最後一個字母自己拼），選擇題 2 次。 */
 export function maxHints(ex: Exercise): number {
-  return ex.type === 'spell' ? Math.max(1, ex.answer.length - 1) : 2;
+  return isTyped(ex) ? Math.max(1, ex.answer.length - 1) : 2;
+}
+
+/** 要自己打字作答的題目（拼字、動詞形式）。 */
+export function isTyped(ex: Exercise): boolean {
+  return ex.type === 'spell' || ex.type === 'verb';
 }
 
 /**
@@ -258,11 +318,12 @@ export function maxHints(ex: Exercise): number {
 export function hintState(ex: Exercise, level: number): HintState {
   const state: HintState = { text: null, firstLetter: null, hidden: [], spellPrefix: null };
   if (level <= 0) return state;
-  if (ex.type === 'spell') {
+  if (isTyped(ex)) {
     const prefix = ex.answer.slice(0, Math.min(level, maxHints(ex)));
     return { ...state, text: `提示：開頭是「${prefix}」`, spellPrefix: prefix };
   }
-  if (ex.type === 'grammar') state.text = `提示：這題考「${ex.grammar?.topic ?? '文法'}」`;
+  if (ex.type === 'grammar' || ex.type === 'error') state.text = `提示：這題考「${ex.grammar?.topic ?? '文法'}」`;
+  else if (ex.type === 'idiom') state.text = '提示：片語不能照字面翻譯，從整句的情境來猜';
   else {
     state.firstLetter = ex.answer[0];
     state.text = `提示：第一個字母是「${ex.answer[0]}」，共 ${ex.answer.length} 個字母`;
@@ -273,7 +334,12 @@ export function hintState(ex: Exercise, level: number): HintState {
 
 /** 念出答案用的句子：文法題把空格換成正確答案。 */
 export function sentenceWithAnswer(ex: Exercise): string {
-  if (ex.grammar) return ex.grammar.question.replace(/_{2,}/, ex.answer);
+  if (ex.type === 'error' && ex.correction) return ex.prompt.replace(ex.answer, ex.correction);
+  if (ex.type === 'idiom') return ex.prompt;
+  if (ex.grammar) {
+    const filled = ex.grammar.question.replace(BLANK_RE, ex.answer);
+    return ex.type === 'verb' ? filled.replace(/\s*\([A-Za-z][A-Za-z ]*\)/, '') : filled;
+  }
   return ex.sentence ?? ex.word?.example ?? ex.answer;
 }
 
@@ -312,7 +378,7 @@ export type SpellVerdict =
  * 判斷拼字題。typoUsed：這題已經提醒過一次拼錯，再錯就算錯。
  */
 export function judgeSpelling(ex: Exercise, input: string, typoUsed = false): SpellVerdict {
-  const v = input.trim().toLowerCase();
+  const v = normalizeTyped(input);
   if (!v) return { verdict: 'wrong' };
   const accept = ex.accept ?? [ex.answer.toLowerCase()];
   if (accept.includes(v)) return { verdict: 'correct' };
@@ -328,7 +394,7 @@ export function judgeSpelling(ex: Exercise, input: string, typoUsed = false): Sp
 }
 
 export function checkAnswer(ex: Exercise, input: string): boolean {
-  if (ex.type === 'spell') {
+  if (isTyped(ex)) {
     const r = judgeSpelling(ex, input, true);
     return r.verdict === 'correct' || r.verdict === 'accepted';
   }

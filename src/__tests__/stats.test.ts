@@ -1,5 +1,5 @@
 import type { ItemResult } from '../schema';
-import { accuracy, daySummary, weakPoints, weeklyReport, type SessionRecord } from '../stats';
+import { accuracy, daySummary, weakPoints, weekCompare, weeklyBadges, weeklyNote, weeklyReport, type SessionRecord } from '../stats';
 import { validContent } from '../__fixtures__/content';
 
 let nextId = 1;
@@ -13,7 +13,7 @@ function lesson(date: string, wrongGrammar: string[], wrongWords: number, comple
 }
 
 describe('週報（用假資料手算比對）', () => {
-  // G1 = present perfect，G2 = relative clauses；每關 10 字 + 4 文法 = 14 題
+  // G1 = present perfect，G2 = relative clauses；每輪 10 字 + 5 文法區 = 15 題
   const sessions = [
     lesson('2026-12-10', ['G1', 'G2'], 0), // 超過 7 天，不算
     lesson('2026-12-13', ['G1'], 2), // 11/14
@@ -27,7 +27,7 @@ describe('週報（用假資料手算比對）', () => {
     const r = weeklyReport(sessions, '2026-12-19');
     expect(r.from).toBe('2026-12-13');
     expect(r.days.map((d) => d.lessons)).toEqual([2, 0, 1, 0, 0, 1, 0]);
-    expect(r.days[0]).toMatchObject({ xp: 200, accuracy: 89, newWords: 20 });
+    expect(r.days[0]).toMatchObject({ xp: 200, accuracy: 90, newWords: 20 });
     expect(r.studyDays).toBe(3);
     expect(r.weekXp).toBe(400);
     expect(r.averageAccuracy).toBe(94); // (89 + 93 + 100) / 3 = 94
@@ -45,7 +45,7 @@ describe('週報（用假資料手算比對）', () => {
 
   test('弱點：近 7 天（含今天）完成的關卡裡答錯的文法點', () => {
     expect(weakPoints(sessions, '2026-12-19')).toEqual(['present perfect', 'relative clauses']);
-    expect(weakPoints([...sessions, lesson('2026-12-19', ['G3'], 0)], '2026-12-19')).toContain('passive voice');
+    expect(weakPoints([...sessions, lesson('2026-12-19', ['G3'], 0)], '2026-12-19')).toContain('past simple');
   });
 });
 
@@ -63,4 +63,47 @@ test('某一天的摘要：每一輪的單字、複習、文法對錯', () => {
   expect(s.rounds[0].reviews).toEqual([{ word: 'candid', correct: true }]);
   expect(s.rounds[0].grammar[0]).toMatchObject({ topic: 'present perfect', correct: false });
   expect(daySummary([a], '2026-12-17').rounds).toEqual([]);
+});
+
+describe('和上週比較、徽章、小芽的話', () => {
+  const mk = (date: string, wrong: string[], difficulty?: number, hinted = false) => {
+    const s = lesson(date, wrong, 0);
+    s.difficulty = difficulty;
+    if (hinted && s.results) s.results[0].hinted = true;
+    return s;
+  };
+  const sessions = [
+    mk('2026-12-08', ['G1', 'G2', 'G3']), // 上週：12/7–12/13
+    mk('2026-12-14', [], 3),
+    mk('2026-12-16', ['G1'], 3, true),
+    mk('2026-12-19', [], 4),
+  ];
+
+  test('本週與上週各自統計，含輪數、複習、程度分布、難度變化', () => {
+    const c = weekCompare(sessions, '2026-12-20');
+    expect(c.now.from).toBe('2026-12-14');
+    expect(c.last.from).toBe('2026-12-07');
+    expect(c.now.rounds).toBe(3);
+    expect(c.last.rounds).toBe(1);
+    expect(c.now.cefr).toEqual({ B2: 18, C1: 12 });
+    expect(c.now.difficulty).toEqual({ from: 3, to: 4 });
+    expect(c.now.perfectRounds).toBe(2);
+    expect(c.now.noHintRounds).toBe(2);
+    expect(c.now.reviews).toBe(0);
+  });
+
+  test('徽章依條件點亮', () => {
+    const c = weekCompare(sessions, '2026-12-20');
+    const b = Object.fromEntries(weeklyBadges(c.now, 7).map((x) => [x.id, x.earned]));
+    expect(b).toMatchObject({ streak7: true, allweek: false, perfect: true, nohint: false, words: true, grind: false });
+  });
+
+  test('小芽的話：依答對率、難度與輪數變化', () => {
+    const c = weekCompare(sessions, '2026-12-20');
+    const note = weeklyNote(c, 2);
+    expect(note).toContain('進步');
+    expect(note).toContain('難度也往上升');
+    expect(note).toContain('多做了 2 輪');
+    expect(weeklyNote(weekCompare([], '2026-12-20'), 0)).toContain('第一輪');
+  });
 });

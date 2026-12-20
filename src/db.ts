@@ -170,11 +170,11 @@ export async function pendingLesson(): Promise<Session | null> {
 }
 
 /** 存一關新的題目，回傳它的紀錄。 */
-export async function addLesson(content: DailyContent, today: string): Promise<Session> {
+export async function addLesson(content: DailyContent, today: string, difficulty?: number): Promise<Session> {
   const db = await getDb();
   const tx = db.transaction('lessons', 'readwrite');
   const last = await tx.store.openCursor(null, 'prev');
-  const lesson: Session = { id: (last?.value.id ?? 0) + 1, date: today, content, results: null, xp: 0, completed: false };
+  const lesson: Session = { id: (last?.value.id ?? 0) + 1, date: today, content, results: null, xp: 0, completed: false, difficulty };
   await tx.store.put(lesson);
   await tx.done;
   return lesson;

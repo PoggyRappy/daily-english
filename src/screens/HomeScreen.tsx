@@ -138,7 +138,7 @@ export function HomeScreen(props: {
                   <br />
                 </>
               )}
-              {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法
+              {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法與片語
               {data.due > 0 ? `・${data.due} 個複習` : ''}・每答對一題 +10 XP
             </p>
           </>

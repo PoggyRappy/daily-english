@@ -51,8 +51,8 @@ describe('buildLesson', () => {
   const exercises = buildLesson(c.words, c.grammar, [c.words[0]], seeded());
 
   test('每個字、每題文法各出一題，沒有先給答案的介紹卡', () => {
-    expect(exercises).toHaveLength(1 + 10 + 4);
-    expect(exercises.filter((e) => e.kind === 'grammar')).toHaveLength(4);
+    expect(exercises).toHaveLength(1 + 10 + 5);
+    expect(exercises.filter((e) => e.kind === 'grammar')).toHaveLength(5);
   });
 
   test('順序是打散的，不是照 AI 給的單字順序', () => {
@@ -65,7 +65,7 @@ describe('buildLesson', () => {
     for (let seed = 1; seed <= 50; seed++) {
       const ex = buildLesson(c.words, c.grammar, [], seeded(seed));
       const pos = ex.map((e, i) => (e.kind === 'grammar' ? i : -1)).filter((i) => i >= 0);
-      expect(pos).toHaveLength(4);
+      expect(pos).toHaveLength(5);
       expect(pos[0]).toBeGreaterThan(0);
       for (let i = 1; i < pos.length; i++) expect(pos[i] - pos[i - 1]).toBeGreaterThan(1);
     }
@@ -241,4 +241,63 @@ test('stripLetter', () => {
   expect(stripLetter('A. has lived')).toBe('has lived');
   expect(stripLetter('D) is living')).toBe('is living');
   expect(stripLetter('no prefix')).toBe('no prefix');
+});
+
+describe('文法區題型與大小寫', () => {
+  const g = (q: string, options: string[]) => ({
+    id: 'G9', topic: 't', question: q, options, answer: 'A' as const, explanation_zh: 'x', explanation_en: 'x',
+  });
+  test('句首空格的選項大寫、句中小寫（Had I known… / the film had already…）', () => {
+    const start = buildLesson([], [g('___ I known about the delay, I would have left earlier.', ['A. had', 'B. have', 'C. did', 'D. if'])], [], seeded())[0];
+    expect([...start.options!].sort()).toEqual(['Did', 'Had', 'Have', 'If']);
+    expect(start.answer).toBe('Had');
+    expect(sentenceWithAnswer(start)).toBe('Had I known about the delay, I would have left earlier.');
+    const mid = buildLesson([], [g('By the time we arrived, the film ___ already started.', ['Had', 'Have', 'Has', 'Was'])], [], seeded())[0];
+    expect([...mid.options!].sort()).toEqual(['had', 'has', 'have', 'was']);
+    expect(checkAnswer(mid, 'had')).toBe(true);
+    expect(sentenceWithAnswer(mid)).toBe('By the time we arrived, the film had already started.');
+    const q = buildLesson([], [g('Where were you? ___ you finished the report?', ['A. Have', 'B. Had', 'C. Did', 'D. Has'])], [], seeded())[0];
+    expect(q.options).toContain('Have');
+    expect(q.prompt).toContain(BLANK);
+  });
+  test('I 和全大寫縮寫不會被改成小寫', () => {
+    const mid = buildLesson([], [g('Yesterday ___ the report.', ['A. I finished', 'B. UN finished', 'C. She finish', 'D. We finishing'])], [], seeded())[0];
+    expect([...mid.options!].sort()).toEqual(['I finished', 'UN finished', 'she finish', 'we finishing']);
+  });
+
+  const c = validContent();
+  const ex = buildLesson([], c.grammar, [], seeded());
+  test('找錯誤題：選項是句子裡的 4 段，答完念出改正後的句子', () => {
+    const e = ex.find((x) => x.type === 'error')!;
+    expect(e.options).toEqual(['has gone', 'to', 'the bank', 'afternoon']);
+    expect(e.answer).toBe('has gone');
+    expect(checkAnswer(e, 'has gone')).toBe(true);
+    expect(sentenceWithAnswer(e)).toBe('She went to the bank yesterday afternoon.');
+  });
+  test('動詞形式題：打字作答，接受多種寫法、不分大小寫與多餘空白', () => {
+    const e = ex.find((x) => x.type === 'verb')!;
+    expect(e.prompt).toContain(BLANK);
+    expect(checkAnswer(e, '  Will   have finished ')).toBe(true);
+    expect(checkAnswer(e, 'will’ve finished')).toBe(true);
+    expect(checkAnswer(e, 'will finish')).toBe(false);
+    expect(sentenceWithAnswer(e)).toBe('By next June, she will have finished her degree.');
+    expect(hintState(e, 2).spellPrefix).toBe('wi');
+  });
+  test('片語題：標出片語、選中文意思', () => {
+    const e = ex.find((x) => x.type === 'idiom')!;
+    expect(e.idiom).toBe('a piece of cake');
+    expect(e.answer).toBe('非常簡單');
+    expect(hintState(e, 1).text).toContain('字面');
+  });
+});
+
+test('文法與片語的選項會洗牌（不會永遠是 A），找錯誤題保持句子順序', () => {
+  const c = validContent();
+  const firsts = new Set<string>();
+  for (let seed = 1; seed <= 20; seed++) {
+    const ex = buildLesson([], c.grammar, [], seeded(seed));
+    firsts.add(ex.find((e) => e.type === 'idiom')!.options![0]);
+    expect(ex.find((e) => e.type === 'error')!.options).toEqual(['has gone', 'to', 'the bank', 'afternoon']);
+  }
+  expect(firsts.size).toBeGreaterThan(1);
 });

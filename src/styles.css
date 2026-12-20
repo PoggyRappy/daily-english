@@ -347,3 +347,59 @@ button.node:disabled { cursor: default; }
   animation: hintin 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 .fb-note { font-weight: 800; }
+
+/* 找錯誤題、片語題 */
+.prompt .seg { border-bottom: 3px solid var(--sky); padding: 0 1px; border-radius: 2px; }
+.prompt .seg sup { font-size: 0.65em; color: var(--sky-dark); margin-right: 1px; font-weight: 900; }
+.prompt .seg.sel { background: #e3f2ff; }
+.prompt .seg.bad { border-bottom-color: var(--coral); background: #ffe9e6; }
+.opt .mark { color: var(--sky-dark); margin-right: 6px; }
+.prompt mark.idiom { background: linear-gradient(transparent 55%, #ffe28a 55%); color: inherit; font-weight: 900; padding: 0 2px; }
+
+/* 圖鑑 A–Z */
+.az { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; background: rgba(255, 255, 255, 0.8); padding: 8px; border-radius: 18px; box-shadow: var(--shadow); position: sticky; top: 8px; z-index: 3; }
+.az button { width: 26px; height: 26px; border: 0; border-radius: 8px; background: #e8f7f4; color: var(--teal-dark); font: inherit; font-size: 0.8rem; font-weight: 900; cursor: pointer; padding: 0; }
+.az button:disabled { background: none; color: #c3ccd8; cursor: default; }
+.dex-section { scroll-margin-top: 110px; }
+.dex-letter { display: flex; align-items: baseline; gap: 8px; margin: 14px 4px 6px; font-size: 1.3rem; font-weight: 900; color: var(--ink); }
+.dex-letter span { font-size: 0.8rem; color: var(--muted); font-weight: 800; }
+.dex-row svg { flex: none; }
+.dex-row.mastered { border-left-color: var(--gold); background: linear-gradient(90deg, #fff1c4, #fffaf0 75%); }
+.dex-row.learning { border-left-color: var(--sky); background: linear-gradient(90deg, #dff1ff, #f7fbff 75%); }
+.dex-row.new { border-left-color: var(--teal); background: #fff; }
+.dex-legend { display: flex; justify-content: center; gap: 14px; font-size: 0.8rem; font-weight: 800; color: var(--muted); margin: 14px 0 4px; }
+.dex-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.dex-legend .mastered::before { background: var(--gold); }
+.dex-legend .learning::before { background: var(--sky); }
+.dex-legend .new::before { background: var(--teal); }
+.chip.m-mastered, .chip.m-learning { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 週報：小芽的話、比較、程度分布、徽章 */
+.note-card { display: flex; align-items: center; gap: 12px; }
+.note-card svg { flex: none; }
+.note-card .bubble { position: relative; margin: 0; background: #eefaf7; border-radius: 16px; padding: 10px 12px; font-weight: 700; line-height: 1.55; color: var(--ink); }
+.note-card .bubble::before { content: ''; position: absolute; left: -7px; top: 50%; margin-top: -7px; border: 7px solid transparent; border-left: 0; border-right-color: #eefaf7; }
+.delta { display: inline-block; margin-top: 4px; font-size: 0.78rem; font-weight: 900; }
+.delta.up { color: var(--green-dark); }
+.delta.down { color: var(--coral-dark); }
+.delta.flat { color: var(--muted); font-weight: 800; }
+.tile .v.small { font-size: 1.05rem; line-height: 1.3; margin-top: 6px; }
+.chart-legend { display: flex; gap: 14px; font-size: 0.8rem; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+.chart-legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.chart-legend i.dashed { height: 0; border-top: 2px dashed; background: none; }
+.cefr-bar { display: flex; gap: 2px; height: 16px; border-radius: 8px; overflow: hidden; }
+.cefr-bar i { display: block; min-width: 6px; }
+.cefr-bar i:first-child { border-radius: 8px 0 0 8px; }
+.cefr-bar i:last-child { border-radius: 0 8px 8px 0; }
+.lv-B1 { background: #9be3d8; }
+.lv-B2 { background: #45c3b1; }
+.lv-C1 { background: #12a594; }
+.lv-C2 { background: #0b6f66; }
+.cefr-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 0.85rem; font-weight: 800; color: var(--ink); }
+.cefr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.badge-item { text-align: center; border-radius: 16px; padding: 10px 4px; background: #f3f5f8; filter: grayscale(1); opacity: 0.55; }
+.badge-item.on { background: linear-gradient(160deg, #fff6d6, #ffe7a0); filter: none; opacity: 1; box-shadow: 0 0 0 2px #fff, 0 3px 10px rgba(255, 200, 61, 0.45); }
+.badge-item .b-icon { font-size: 1.6rem; }
+.badge-item .b-name { font-weight: 900; font-size: 0.85rem; color: var(--ink); }
+.badge-item .b-how { font-size: 0.7rem; color: var(--muted); line-height: 1.3; margin-top: 2px; }
