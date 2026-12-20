@@ -5,6 +5,7 @@ import type { DailyContent, ItemResult, Word } from './schema';
 import { afterReview, isDue, startReview, type ReviewState } from './srs';
 import type { SessionRecord } from './stats';
 import { C1_BY_DIFFICULTY } from './game';
+import { DEFAULT_LOOK, type MascotLook } from './look';
 import { DEFAULT_SETTINGS, type GenerateSettings } from './validate';
 
 export interface StoredWord {
@@ -275,6 +276,31 @@ export async function setApiKey(provider: Provider, key: string): Promise<void> 
 // ---------- 備份 ----------
 
 /** 備份檔的格式。不含 API 金鑰。 */
+// ---------- 小芽外觀、連續保護 ----------
+
+export async function loadLook(): Promise<MascotLook> {
+  const db = await getDb();
+  const v = (await db.get('kv', 'look')) as Partial<MascotLook> | undefined;
+  return { ...DEFAULT_LOOK, ...(v ?? {}) };
+}
+
+export async function saveLook(look: MascotLook): Promise<void> {
+  const db = await getDb();
+  await db.put('kv', { ...look }, 'look');
+}
+
+export async function loadFreezes(): Promise<string[]> {
+  const db = await getDb();
+  const v = await db.get('kv', 'freezes');
+  return Array.isArray(v) ? (v as string[]) : [];
+}
+
+export async function addFreeze(date: string): Promise<void> {
+  const db = await getDb();
+  const list = await loadFreezes();
+  if (!list.includes(date)) await db.put('kv', [...list, date].sort(), 'freezes');
+}
+
 export interface Backup {
   app: 'DE';
   version: 3;
@@ -283,17 +309,21 @@ export interface Backup {
   words: StoredWord[];
   lessons: Session[];
   flags: Flag[];
+  look?: MascotLook;
+  freezes?: string[];
 }
 
 export async function exportBackup(): Promise<Backup> {
   const db = await getDb();
-  const [settings, words, lessons, flags] = await Promise.all([
+  const [settings, words, lessons, flags, look, freezes] = await Promise.all([
     loadSettings(),
     db.getAll('words'),
     db.getAll('lessons'),
     db.getAll('flags'),
+    loadLook(),
+    loadFreezes(),
   ]);
-  return { app: 'DE', version: 3, exportedAt: new Date().toISOString(), settings, words, lessons, flags };
+  return { app: 'DE', version: 3, exportedAt: new Date().toISOString(), settings, words, lessons, flags, look, freezes };
 }
 
 /** 檢查備份檔的內容，有問題回傳原因。 */
@@ -318,13 +348,16 @@ export async function importBackup(data: Backup): Promise<void> {
   for (const l of data.lessons) await tx.objectStore('lessons').put(l);
   for (const f of data.flags) await tx.objectStore('flags').put(f);
   if (data.settings) await tx.objectStore('kv').put({ ...data.settings }, 'settings');
+  if (data.look) await tx.objectStore('kv').put({ ...data.look }, 'look');
+  await tx.objectStore('kv').put(Array.isArray(data.freezes) ? [...data.freezes] : [], 'freezes');
   await tx.done;
 }
 
 /** 清除所有學習紀錄（單字、練習、回報）；設定和 API 金鑰保留。 */
 export async function clearRecords(): Promise<void> {
   const db = await getDb();
-  const tx = db.transaction(['words', 'lessons', 'flags'], 'readwrite');
+  const tx = db.transaction(['words', 'lessons', 'flags', 'kv'], 'readwrite');
   await Promise.all([tx.objectStore('words').clear(), tx.objectStore('lessons').clear(), tx.objectStore('flags').clear()]);
+  await tx.objectStore('kv').delete('freezes');
   await tx.done;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { fromDateKey, todayKey } from '../dates';
-import { allSessions, listFlags, loadSettings, type Flag } from '../db';
+import { allSessions, listFlags, loadFreezes, loadSettings, type Flag } from '../db';
 import { DIFFICULTY_NAMES, streak } from '../game';
-import { Mascot } from '../Mascot';
+import { Icon } from '../icons';
+import { MyMascot } from '../player';
 import { CEFR } from '../schema';
 import { weekCompare, weeklyBadges, weeklyNote, type DayStat, type WeekCompare } from '../stats';
 import { TopBar } from '../ui';
@@ -34,10 +35,10 @@ export function WeeklyScreen(props: { onExit: () => void }) {
   useEffect(() => {
     (async () => {
       const today = todayKey();
-      const [sessions, f, settings] = await Promise.all([allSessions(), listFlags(), loadSettings()]);
+      const [sessions, f, settings, freezes] = await Promise.all([allSessions(), listFlags(), loadSettings(), loadFreezes()]);
       setData({
         c: weekCompare(sessions, today),
-        streakDays: streak(new Set(sessions.filter((x) => x.completed).map((x) => x.date)), today),
+        streakDays: streak(new Set([...sessions.filter((x) => x.completed).map((x) => x.date), ...freezes]), today),
         level: settings.difficulty,
       });
       setFlags(f);
@@ -64,7 +65,7 @@ export function WeeklyScreen(props: { onExit: () => void }) {
         <div className="week-dots" aria-label={`本週學習 ${now.studyDays} 天`}>
           {now.days.map((d) => (
             <div key={d.date}>
-              <i className={d.completed ? 'on' : ''}>{d.completed ? '★' : ''}</i>
+              <i className={d.completed ? 'on' : ''}>{d.completed ? <Icon name="star" size={16} /> : ''}</i>
               {WEEKDAY[fromDateKey(d.date).getDay()]}
             </div>
           ))}
@@ -72,7 +73,7 @@ export function WeeklyScreen(props: { onExit: () => void }) {
       </div>
 
       <div className="card note-card">
-        <Mascot size={64} mood={earned > 0 || now.rounds > last.rounds ? 'cheer' : 'happy'} />
+        <MyMascot size={64} mood={earned > 0 || now.rounds > last.rounds ? 'cheer' : 'happy'} />
         <p className="bubble">{weeklyNote(data.c, earned)}</p>
       </div>
 
@@ -120,28 +121,28 @@ export function WeeklyScreen(props: { onExit: () => void }) {
         <h2>學習統計</h2>
         <div className="tiles">
           <div className="tile">
-            <div className="k">📖 新單字</div>
+            <div className="k"><Icon name="book" size={16} /> 新單字</div>
             <div className="v">
               {now.newWords}
               <span className="u">個</span>
             </div>
           </div>
           <div className="tile">
-            <div className="k">🔄 複習</div>
+            <div className="k"><Icon name="cycle" size={16} /> 複習</div>
             <div className="v">
               {now.reviews}
               <span className="u">次</span>
             </div>
           </div>
           <div className="tile">
-            <div className="k">🔥 連續天數</div>
+            <div className="k"><Icon name="flame" size={16} /> 連續天數</div>
             <div className="v">
               {data.streakDays}
               <span className="u">天</span>
             </div>
           </div>
           <div className="tile">
-            <div className="k">🎓 難度</div>
+            <div className="k"><Icon name="cap" size={16} /> 難度</div>
             <div className="v small">
               {level.from === level.to ? DIFFICULTY_NAMES[level.to - 1] : `${DIFFICULTY_NAMES[level.from - 1]} → ${DIFFICULTY_NAMES[level.to - 1].replace('IELTS ', '')}`}
             </div>
@@ -176,7 +177,7 @@ export function WeeklyScreen(props: { onExit: () => void }) {
         <div className="badges">
           {badges.map((b) => (
             <div key={b.id} className={`badge-item ${b.earned ? 'on' : ''}`}>
-              <div className="b-icon">{b.emoji}</div>
+              <div className="b-icon"><Icon name={b.icon} size={34} /></div>
               <div className="b-name">{b.name}</div>
               <div className="b-how">{b.how}</div>
             </div>

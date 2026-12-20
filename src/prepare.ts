@@ -5,7 +5,7 @@ import { createCaller } from './ai/providers';
 import { generateDaily } from './daily';
 import { todayKey } from './dates';
 import { addLesson, allSessions, getApiKey, loadSettings, pendingLesson, wordsToAvoid, type Session } from './db';
-import { weakPoints } from './stats';
+import { recentTopics, weakPoints } from './stats';
 import { pickThemes } from './themes';
 
 let inflight: Promise<Session> | null = null;
@@ -32,6 +32,7 @@ export function ensureNextLesson(): Promise<Session> {
     const content = await generateDaily(createCaller(settings.provider, key), {
       learnedWords: avoid,
       weakPoints: weakPoints(sessions, today),
+      recentTopics: recentTopics(sessions),
       settings: { ...settings, themes },
     });
     return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today, settings.difficulty);

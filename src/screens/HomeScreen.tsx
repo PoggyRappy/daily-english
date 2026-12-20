@@ -6,7 +6,9 @@ import { allSessions, dueWords, getApiKey, loadSettings, type AppSettings, type 
 import { levelInfo, streak } from '../game';
 import { ensureNextLesson, isPreparing, onPrepareChange } from '../prepare';
 import { shouldRemindNow } from '../reminder';
-import { Mascot } from '../Mascot';
+import { Icon, THEME_ICON } from '../icons';
+import { MyMascot, refreshPlayer, usePlayer } from '../player';
+import { ProfileSheet } from './ProfileSheet';
 import { daySummary, type SessionRecord } from '../stats';
 import { Button } from '../ui';
 
@@ -26,6 +28,8 @@ export function HomeScreen(props: {
   const [data, setData] = useState<HomeData | null>(null);
   const [preparing, setPreparing] = useState(isPreparing());
   const [error, setError] = useState('');
+  const [profile, setProfile] = useState(false);
+  const player = usePlayer();
 
   const load = useCallback(async () => {
     const settings = await loadSettings();
@@ -35,6 +39,7 @@ export function HomeScreen(props: {
       dueWords(today).then((d) => d.length),
     ]);
     setData({ settings, hasKey, sessions, due });
+    void refreshPlayer();
     return { hasKey, sessions };
   }, [today]);
 
@@ -65,27 +70,31 @@ export function HomeScreen(props: {
   const ready = !!next;
   const totalXp = done.reduce((a, s) => a + s.xp, 0);
   const lv = levelInfo(totalXp);
-  const st = streak(completed, today);
+  // 連續保護蓋住的日子也算有練習
+  const st = streak(new Set([...completed, ...player.freezes]), today);
   const remind = shouldRemindNow(new Date(), data.settings.reminderTime, doneToday);
 
   let goLabel = doneToday ? '再挑戰' : '開始';
-  let goIcon = '✦';
+  let goIcon = 'sparkle';
   let goDisabled = false;
   if (!data.hasKey) {
     goDisabled = true;
     goLabel = '未設定';
   } else if (!ready) {
     goDisabled = true;
-    goIcon = '⏳';
+    goIcon = 'hourglass';
     goLabel = preparing ? '準備中' : '未就緒';
   }
 
   return (
     <div className="page">
       <div className="hud">
-        <div className="avatar" aria-label={`等級 ${lv.level}`}>
-          🧭<span className="lv">Lv.{lv.level}</span>
-        </div>
+        <button className="avatar" onClick={() => setProfile(true)} aria-label={`等級 ${lv.level}，打開冒險者面板`}>
+          <span className="face">
+            <MyMascot size={40} />
+          </span>
+          <span className="lv">Lv.{lv.level}</span>
+        </button>
         <div className="xpbox">
           <div className="top">
             <span>經驗值</span>
@@ -98,20 +107,23 @@ export function HomeScreen(props: {
           </div>
         </div>
         <div className={`streak ${st === 0 ? 'off' : ''}`} title="連續天數">
-          <div className="n">🔥{st}</div>
+          <div className="n">
+            <Icon name="flame" size={18} />
+            {st}
+          </div>
           <div className="muted" style={{ fontSize: '0.7rem' }}>
             連續
           </div>
         </div>
         <button className="round-btn" onClick={() => props.onNavigate('settings')} aria-label="設定">
-          ⚙️
+          <Icon name="gear" size={24} />
         </button>
       </div>
 
-      {remind && <p className="banner">⏰ 已經過了 {data.settings.reminderTime}，今天還沒練習喔！</p>}
+      {remind && <p className="banner"><Icon name="clock" size={18} /> 已經過了 {data.settings.reminderTime}，今天還沒練習喔！</p>}
       {!data.hasKey && (
         <p className="banner">
-          先到右上角 ⚙️ 設定 {PROVIDERS[data.settings.provider].label} 的 API 金鑰，才能產生每日題目。
+          先到右上角 <Icon name="gear" size={16} /> 設定 {PROVIDERS[data.settings.provider].label} 的 API 金鑰，才能產生每日題目。
         </p>
       )}
 
@@ -120,7 +132,7 @@ export function HomeScreen(props: {
       <div className="card status-card">
         {doneToday && (
           <p className="today-score">
-            今天完成 <b>{todayDone.length}</b> 輪・<b>+{todayDone.reduce((a, s) => a + s.xp, 0)}</b> XP 🎉
+            今天完成 <b>{todayDone.length}</b> 輪・<b>+{todayDone.reduce((a, s) => a + s.xp, 0)}</b> XP <Icon name="sparkle" size={18} />
           </p>
         )}
         {error ? (
@@ -134,7 +146,13 @@ export function HomeScreen(props: {
             <p className="muted">
               {(next!.content!.themes ?? []).length > 0 && (
                 <>
-                  本輪主題 {next!.content!.themes!.map((t) => `${t.emoji} ${t.zh}`).join('、')}
+                  本輪主題{' '}
+                  {next!.content!.themes!.map((t, i) => (
+                    <span key={t.id} className="theme-chip">
+                      {i > 0 && '、'}
+                      {THEME_ICON[t.id] ? <Icon name={THEME_ICON[t.id]} size={18} /> : t.emoji} {t.zh}
+                    </span>
+                  ))}
                   <br />
                 </>
               )}
@@ -159,7 +177,7 @@ export function HomeScreen(props: {
                 props.onInstalled();
               }}
             >
-              📲 安裝到主畫面
+              <Icon name="phone" size={18} /> 安裝到主畫面
             </Button>
           </div>
         )}
@@ -167,7 +185,7 @@ export function HomeScreen(props: {
 
       <nav className="dock">
         <button className="dock-side" onClick={() => props.onNavigate('collection')}>
-          <span>📖</span>
+          <span><Icon name="book" size={26} /></span>
           <span>圖鑑</span>
         </button>
         <button
@@ -175,14 +193,15 @@ export function HomeScreen(props: {
           disabled={goDisabled}
           onClick={() => props.onNavigate('lesson')}
         >
-          <span className="ic">{goIcon}</span>
+          <span className="ic"><Icon name={goIcon} size={30} /></span>
           <span>{goLabel}</span>
         </button>
         <button className="dock-side" onClick={() => props.onNavigate('weekly')}>
-          <span>📊</span>
+          <span><Icon name="chart" size={26} /></span>
           <span>週報</span>
         </button>
       </nav>
+      {profile && <ProfileSheet onClose={() => setProfile(false)} />}
     </div>
   );
 }
@@ -256,14 +275,14 @@ function Trail(props: { today: string; sessions: SessionRecord[] }) {
             onClick={() => setOpen(p.date)}
             aria-label={`${label(p.date)}${n > 0 ? `，完成 ${n} 輪` : ''}`}
           >
-            {future ? '🔒' : isToday ? '' : n > 0 ? '★' : '·'}
+            {future ? <Icon name="lock" size={16} /> : isToday ? '' : n > 0 ? <Icon name="star" size={20} /> : '·'}
             {n > 1 && <span className="count">×{n}</span>}
             <small>{isToday ? '今天' : label(p.date)}</small>
           </button>
         );
       })}
       <div className={`runner ${mode} ${facingLeft ? 'left' : ''}`} style={{ left: `${pos.x}%`, top: pos.y }} aria-hidden>
-        <Mascot mood={mode === 'cheer' ? 'cheer' : 'happy'} />
+        <MyMascot mood={mode === 'cheer' ? 'cheer' : 'happy'} />
       </div>
       {open && <DaySheet summary={daySummary(props.sessions, open)} isToday={open === props.today} onClose={() => setOpen(null)} />}
     </div>
@@ -298,7 +317,7 @@ function DaySheet(props: { summary: ReturnType<typeof daySummary>; isToday: bool
                       <span className="mk">{mark(w.correct)}</span>
                       <b lang="en">{w.word}</b>
                       <span className="muted">{w.meaning}</span>
-                      {w.hinted && <span className="tiny">💡</span>}
+                      {w.hinted && <span className="tiny"><Icon name="bulb" size={14} label="用了提示" /></span>}
                     </li>
                   ))}
                   {r.reviews.map((w) => (

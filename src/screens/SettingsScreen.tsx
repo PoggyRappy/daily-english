@@ -15,13 +15,14 @@ import { todayKey } from '../dates';
 import { fx, setFxPrefs } from '../fx';
 import { C1_BY_DIFFICULTY, DIFFICULTY_NAMES, levelCounts } from '../game';
 import { googleCalendarUrl, parseTime } from '../reminder';
+import { Icon } from '../icons';
 import { Button, TopBar } from '../ui';
 
 type Tab = 'api' | 'reminder' | 'other';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'api', label: '🔑 API' },
-  { id: 'reminder', label: '⏰ 提醒' },
-  { id: 'other', label: '⚙️ 其他' },
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'api', label: 'API', icon: 'key' },
+  { id: 'reminder', label: '提醒', icon: 'clock' },
+  { id: 'other', label: '其他', icon: 'gear' },
 ];
 const WORD_OPTIONS = [5, 8, 10, 12, 15];
 
@@ -164,7 +165,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
               setMessage('');
             }}
           >
-            {t.label}
+            <Icon name={t.icon} size={18} /> {t.label}
           </button>
         ))}
       </div>
@@ -226,7 +227,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
           <Button variant="secondary" onClick={saveTime}>
             儲存提醒時間
           </Button>
-          <Button onClick={addToCalendar}>📅 加到 Google 日曆（每天 {settings.reminderTime}）</Button>
+          <Button onClick={addToCalendar}><Icon name="calendar" size={20} /> 加到 Google 日曆（每天 {settings.reminderTime}）</Button>
         </div>
       )}
 
@@ -304,10 +305,10 @@ export function SettingsScreen(props: { onExit: () => void }) {
             <h2>資料備份</h2>
             <p className="muted">學習紀錄只存在這個瀏覽器裡。換手機或清除瀏覽器資料前，先匯出備份檔，之後再匯入就能還原。</p>
             <Button variant="secondary" onClick={doExport}>
-              ⬇️ 匯出備份
+              <Icon name="download" size={20} /> 匯出備份
             </Button>
             <label className="btn secondary file-btn">
-              ⬆️ 從備份還原
+              <Icon name="upload" size={20} /> 從備份還原
               <input
                 type="file"
                 accept="application/json,.json"
@@ -318,7 +319,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
               />
             </label>
             <Button variant="coral" onClick={doClear}>
-              🗑️ 清除所有學習紀錄
+              <Icon name="trash" size={20} /> 清除所有學習紀錄
             </Button>
           </div>
         </>

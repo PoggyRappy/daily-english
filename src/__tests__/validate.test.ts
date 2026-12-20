@@ -171,3 +171,11 @@ describe('文法區題型檢查', () => {
     }
   });
 });
+
+test('同一輪的文法點不能重複', () => {
+  const c = validContent();
+  c.grammar[1].topic = 'Present Perfect';
+  const r = validateDailyContent(c, []);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.errors.join('\n')).toMatch('同一輪的文法點不能重複：present perfect');
+});

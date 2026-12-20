@@ -10,7 +10,8 @@ App 會用你給的單字資料，自動組出多種練習題（例句填空選�
 <材料>
 App 每次呼叫時會附上以下資料：
 <輸入 id="learned_words">已學過的單字清單</輸入>
-<輸入 id="weak_points">近 7 天（含今天）答錯的文法點（可能為空）</輸入>
+<輸入 id="weak_points">近 7 天答錯、還沒克服的文法點，最多 2 個（可能為空）</輸入>
+<輸入 id="recent_topics">最近 3 輪考過的文法點（可能為空）</輸入>
 <輸入 id="settings">words_per_day（每輪新單字數）、difficulty（難度 1–5）、ielts_band（對應的 IELTS 目標分數）、cefr_counts（各 CEFR 程度要幾個字）</輸入>
 <輸入 id="themes">這一輪要混入的主題單字（依實際日期決定，可能為空）：每項有 id、topic（節日、季節或生活情境）、count（要幾個字）</輸入>
 </材料>
@@ -37,14 +38,14 @@ App 每次呼叫時會附上以下資料：
   - fill.sentence 是另一句 8–20 字的自然英文句子，情境和 example 不同，句中必須用到該單字（可用詞形變化）；fill.sentence_zh 是它的繁體中文翻譯。
   - fill.accepted 是放進這個空格也自然、意思正確的近義詞，0–3 個，寫成放進空格時的詞形；沒有就給 []；不能是 word 本身或它的詞形變化。
   - fill.near 是 1–3 個學習者容易想到、意思相近，但放在這個句子裡不恰當的字（寫成放進空格時的詞形），每個附 reason_zh：用繁體中文、不超過 40 字，說明為什麼這裡不適合、該用哪個字，例如「borrow 是向別人借入；這裡是借出給別人，要用 lend」；不能和 accepted 重複，也不能是 word 本身或它的詞形變化。
-- grammar 正好 5 題，id 為 "G1"–"G5"，各題考不同的點；format 的題數：choice 2 題、error 1 題、verb 1 題、idiom 1 題，順序不限。
+- grammar 正好 5 題，id 為 "G1"–"G5"，5 題的 topic 互不相同；format 的題數：choice 2 題、error 1 題、verb 1 題、idiom 1 題，順序不限。
   - choice（選出填入空格的字）：question 是一句英文，裡面有正好一個 ___ 空格；4 個選項只有 1 個正確答案；accepted 給 []。空格在句首時選項開頭大寫（Had、Have），在句中時小寫（had、have）。
   - error（找出錯誤）：question 是一句沒有空格的完整英文句子，其中正好有一處文法錯誤；options 是從句子裡依序切出的 4 段文字（每段 1–4 個字，必須原封不動地出現在 question 裡，A 到 D 依句中先後排列），answer 是錯的那段；accepted 只放 1 個：錯的那段改正後的寫法；其他 3 段都必須正確。
   - verb（寫出動詞形式）：question 是一句英文，有正好一個 ___ 空格，空格後面用括號附上動詞原形，例如 "By next June, she ___ (finish) her degree."；options 給 []；answer 填 "A"；accepted 放 1–3 個都正確的寫法（例如 "will have finished"、"will've finished"），第一個是最標準的寫法；只能有一種時態或形式是正確的，不要出兩種時態都說得通的句子。
   - idiom（片語意思）：topic 是一個常用的英文片語或諺語（例如 a piece of cake、break the ice、the ball is in your court），question 是一句自然地用到這個片語的英文句子，片語要原封不動地出現在句子裡；4 個選項是繁體中文的意思，只有 1 個正確，錯誤選項可以包含照字面翻譯的陷阱；explanation_zh 說明片語的意思、語氣和使用場合；weak_points 不用於這一題。
-- 出完每題後自己檢查：把每個選項放回句子，確認只有 answer 那個在文法上正確、其他都錯；倒裝句要符合規則，例如 Had I known… 只用於與過去事實相反的假設，主要子句要用 would/could have + 過去分詞；Have/Has 開頭的問句是現在完成式，不能和 yesterday、last week 這類明確的過去時間連用。
+- 出完每題後自己檢查：句子的意思要合理（例如「Had the project not encountered problems, it would have been completed on time」要有 not，意思才通）；把每個選項放回句子，確認只有 answer 那個在文法上正確、其他都錯；倒裝句要符合規則，例如 Had I known… 只用於與過去事實相反的假設，主要子句要用 would/could have + 過去分詞；Have/Has 開頭的問句是現在完成式，不能和 yesterday、last week 這類明確的過去時間連用。
 - 依 difficulty 調整文法難度，對應 ielts_band：1（IELTS 5.0）考基本時態、詞性、介系詞；2（5.5–6.0）加上比較級、被動語態、關係子句；3（6.5）加上假設語氣、分詞、連接詞；4（7.0–7.5）考倒裝、強調句、名詞子句、分詞構句；5（8.0+）考細微的語氣、搭配詞與正式文體用法，干擾選項要非常接近正確答案。
-- choice、error、verb 的 topic 填該題考的文法點英文名稱（例如 present perfect、relative clauses）；weak_points 不為空時，這 4 題裡至少 2 題要針對其中的項目。
+- choice、error、verb 的 topic 填該題考的文法點英文名稱（例如 present perfect、relative clauses）。weak_points 裡的每個文法點最多出 1 題；其他題的 topic 不能出現在 weak_points 或 recent_topics 裡，要換不同的文法點，讓每輪考的內容有變化。
 - explanation_zh 用繁體中文說明為什麼選這個答案，不超過 50 字；explanation_en 不超過 25 個英文字。
 - 只輸出一個 JSON 物件，前後不能加說明文字或 ``` 符號。
 </限制>

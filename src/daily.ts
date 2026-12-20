@@ -7,6 +7,7 @@ import { validateDailyContent, type GenerateSettings } from './validate';
 export interface GenerateInput {
   learnedWords: string[];
   weakPoints: string[];
+  recentTopics?: string[];
   settings: GenerateSettings;
 }
 
@@ -15,6 +16,7 @@ export function buildGenerateMessage(input: GenerateInput): string {
   return [
     `<輸入 id="learned_words">${JSON.stringify(input.learnedWords)}</輸入>`,
     `<輸入 id="weak_points">${JSON.stringify(input.weakPoints)}</輸入>`,
+    `<輸入 id="recent_topics">${JSON.stringify(input.recentTopics ?? [])}</輸入>`,
     `<輸入 id="settings">${JSON.stringify({
       words_per_day: input.settings.wordsPerDay,
       difficulty: difficulty,

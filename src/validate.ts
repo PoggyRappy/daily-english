@@ -159,6 +159,9 @@ export function validateDailyContent(
     const got = c.grammar.filter((g) => g.format === f).length;
     if (got !== GRAMMAR_PLAN[f]) errors.push(`format 為 ${f} 的題目應為 ${GRAMMAR_PLAN[f]} 題，實際 ${got} 題`);
   }
+  const topics = c.grammar.map((g) => g.topic.trim().toLowerCase());
+  const dupTopic = topics.find((t, i) => topics.indexOf(t) !== i);
+  if (dupTopic) errors.push(`同一輪的文法點不能重複：${dupTopic}`);
   const ids = new Set<string>();
   for (const g of c.grammar) {
     if (ids.has(g.id)) errors.push(`題號重複：${g.id}`);

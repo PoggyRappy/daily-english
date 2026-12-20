@@ -87,3 +87,76 @@ export function mastery(w: { correct: number; wrong: number; review: ReviewState
   if (w.correct >= 2) return 'mastered';
   return w.wrong > 0 ? 'learning' : 'new';
 }
+
+// ---------- 升級獎勵：小芽進化、顏色與配件、實用加成 ----------
+
+export type RewardKind = 'evolve' | 'color' | 'accessory' | 'perk';
+export type PerkId = 'typo2' | 'freeze' | 'bonus';
+
+export interface Reward {
+  level: number;
+  kind: RewardKind;
+  id: string; // 顏色、配件或加成的 id；進化是階段數字
+  name: string;
+  desc: string;
+}
+
+export const REWARDS: Reward[] = [
+  { level: 2, kind: 'color', id: 'sky', name: '天空藍', desc: '小芽的新顏色' },
+  { level: 3, kind: 'accessory', id: 'scarf', name: '紅圍巾', desc: '暖呼呼的圍巾' },
+  { level: 4, kind: 'perk', id: 'typo2', name: '拼字寬限', desc: '打字題拼錯一個字母，可以提醒 2 次（原本 1 次）' },
+  { level: 5, kind: 'evolve', id: '2', name: '進化：花苞', desc: '頭上的嫩芽長出花苞' },
+  { level: 6, kind: 'color', id: 'sakura', name: '櫻花粉', desc: '小芽的新顏色' },
+  { level: 7, kind: 'accessory', id: 'glasses', name: '圓眼鏡', desc: '看起來很會讀書' },
+  { level: 8, kind: 'perk', id: 'freeze', name: '連續保護', desc: '漏掉一天時自動保住連續天數，每 7 天 1 次' },
+  { level: 10, kind: 'evolve', id: '3', name: '進化：開花', desc: '花苞開成一朵花' },
+  { level: 12, kind: 'accessory', id: 'hat', name: '冒險帽', desc: '正式成為冒險家' },
+  { level: 14, kind: 'color', id: 'sunset', name: '夕陽橘', desc: '小芽的新顏色' },
+  { level: 15, kind: 'perk', id: 'bonus', name: '完成加碼', desc: '每完成一輪多 10 XP' },
+  { level: 17, kind: 'color', id: 'lavender', name: '薰衣草紫', desc: '小芽的新顏色' },
+  { level: 18, kind: 'accessory', id: 'crown', name: '小皇冠', desc: '單字王國的國王' },
+  { level: 20, kind: 'evolve', id: '4', name: '進化：金色花冠', desc: '開出閃閃發亮的金色花' },
+];
+
+/** 小芽的進化階段：Lv1 嫩芽、Lv5 花苞、Lv10 開花、Lv20 金色花冠。 */
+export function stageFor(level: number): number {
+  return REWARDS.filter((r) => r.kind === 'evolve' && r.level <= level).reduce((a, r) => Math.max(a, Number(r.id)), 1);
+}
+
+export function unlocked(level: number, kind: 'color' | 'accessory'): string[] {
+  const base = kind === 'color' ? ['mint'] : ['none'];
+  return [...base, ...REWARDS.filter((r) => r.kind === kind && r.level <= level).map((r) => r.id)];
+}
+
+export function hasPerk(level: number, perk: PerkId): boolean {
+  return REWARDS.some((r) => r.kind === 'perk' && r.id === perk && r.level <= level);
+}
+
+/** 這一級拿到的獎勵（升級畫面顯示用）。 */
+export function rewardsBetween(fromLevel: number, toLevel: number): Reward[] {
+  return REWARDS.filter((r) => r.level > fromLevel && r.level <= toLevel);
+}
+
+/** 打字題拼錯一個字母可以提醒幾次。 */
+export function typoAllowance(level: number): number {
+  return hasPerk(level, 'typo2') ? 2 : 1;
+}
+
+/** 完成一輪的加碼經驗值。 */
+export function completionBonus(level: number): number {
+  return hasPerk(level, 'bonus') ? 10 : 0;
+}
+
+/**
+ * 連續保護：Lv8 起，昨天沒練習、前天有練習（或前天也被保護）、而且 7 天內沒用過，
+ * 就自動把昨天記成保護日，連續天數不會斷。回傳要新增的保護日，不需要就回傳 null。
+ */
+export function freezeToApply(completed: Set<string>, freezes: string[], today: string, level: number): string | null {
+  if (!hasPerk(level, 'freeze')) return null;
+  const y = addDays(today, -1);
+  const yy = addDays(today, -2);
+  const covered = (d: string) => completed.has(d) || freezes.includes(d);
+  if (covered(y) || !covered(yy)) return null;
+  if (freezes.some((f) => f > addDays(today, -8))) return null;
+  return y;
+}

@@ -20,7 +20,9 @@ export interface Exercise {
   near?: { word: string; reason_zh: string }[]; // 拼字題：意思相近但不適合這個情境的字
   sentence?: string; // 完整句子（念出來、答完顯示用）
   sentenceZh?: string;
-  theme?: string; // 主題標籤，例如「🎄 聖誕節」
+  theme?: string; // 主題標籤文字，例如「🎄 聖誕節」（找不到圖示時才顯示 emoji）
+  themeId?: string; // 主題 id，畫面用來配對 icons.tsx 的圖示
+  themeZh?: string;
   correction?: string; // 找錯誤題：錯的部分正確的寫法
   idiom?: string; // 片語題：句子裡要標出的片語
   word?: Word;
@@ -274,6 +276,8 @@ export function buildLesson(
   const newEx = shuffle(words, rng).map((w, i) => ({
     ...wordExercise(w, NEW_TYPES[i % NEW_TYPES.length], 'new', pool, rng),
     theme: tag(w),
+    themeId: themes.find((x) => x.id === w.theme)?.id,
+    themeZh: themes.find((x) => x.id === w.theme)?.zh,
   }));
   // AI 常把正確答案放在 A，選項重新洗牌；找錯誤題的選項要照句子順序，不洗
   const grammarEx = shuffle(grammar, rng)

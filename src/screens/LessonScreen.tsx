@@ -12,7 +12,19 @@ import {
   saveSettings,
   type Session,
 } from '../db';
-import { DIFFICULTY_NAMES, levelInfo, nextDifficulty, streak, xpForLesson } from '../game';
+import {
+  completionBonus,
+  DIFFICULTY_NAMES,
+  levelInfo,
+  nextDifficulty,
+  rewardsBetween,
+  streak,
+  typoAllowance,
+  xpForLesson,
+  type Reward,
+} from '../game';
+import { Icon, THEME_ICON } from '../icons';
+import { MyMascot, refreshPlayer, usePlayer } from '../player';
 import {
   BLANK,
   buildLesson,
@@ -42,6 +54,8 @@ interface Summary {
   levelAfter: number;
   wrongWords: string[];
   difficulty: { from: number; to: number } | null; // 自動調整難度時才有
+  bonus: number; // Lv15 加成的完成加碼
+  rewards: Reward[]; // 這次升級解鎖的獎勵
 }
 
 export function LessonScreen(props: { onExit: () => void; onAgain: () => void }) {
@@ -53,7 +67,8 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   const [choice, setChoice] = useState('');
   const [feedback, setFeedback] = useState<{ correct: boolean; note?: string } | null>(null);
   const [tryNote, setTryNote] = useState<{ text: string; n: number } | null>(null); // 拼字題：近似字或拼錯一個字母的提醒
-  const [typoUsed, setTypoUsed] = useState(false);
+  const [typoCount, setTypoCount] = useState(0); // 這一題用了幾次「差一個字母」提醒
+  const player = usePlayer();
   const [hints, setHints] = useState(0); // 這一題按了幾次提示
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -84,9 +99,10 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
 
   async function finish(final: Map<string, ItemResult>) {
     const list = [...final.values()];
-    const xp = xpForLesson(list);
     const before = (await allSessions()).filter((s) => s.completed);
     const xpBefore = before.reduce((a, s) => a + s.xp, 0);
+    const bonus = completionBonus(levelInfo(xpBefore).level);
+    const xp = xpForLesson(list) + bonus;
     await saveLearnedWords(lesson!.content!.words, today, list);
     for (const r of list.filter((x) => x.kind === 'review')) await recordReview(r.ref, r.correct, today);
     await completeLesson(lesson!.id, today, list, xp);
@@ -98,18 +114,23 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       if (to !== settings.difficulty) await saveSettings({ ...settings, difficulty: to });
       difficulty = { from: settings.difficulty, to };
     }
-    const done = new Set([...before.map((s) => s.date), today]);
+    const done = new Set([...before.map((s) => s.date), ...player.freezes, today]);
+    const levelBefore = levelInfo(xpBefore).level;
+    const levelAfter = levelInfo(xpBefore + xp).level;
     setSummary({
       lessonNo: lesson!.id,
       todayCount: before.filter((s) => s.date === today).length + 1,
       xp,
       accuracy: accuracy(list) ?? 0,
       streak: streak(done, today),
-      levelBefore: levelInfo(xpBefore).level,
-      levelAfter: levelInfo(xpBefore + xp).level,
+      levelBefore,
+      levelAfter,
       wrongWords: list.filter((r) => !r.correct && r.kind !== 'grammar').map((r) => r.ref),
       difficulty,
+      bonus,
+      rewards: rewardsBetween(levelBefore, levelAfter),
     });
+    void refreshPlayer();
     fx('done');
     // 先把下一輪準備好，想再挑戰就不用等
     ensureNextLesson().catch(() => {});
@@ -119,7 +140,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     setChoice('');
     setFeedback(null);
     setTryNote(null);
-    setTypoUsed(false);
+    setTypoCount(0);
     setHints(0);
     window.scrollTo(0, 0);
     if (pos + 1 < queue.length) setPos(pos + 1);
@@ -130,10 +151,10 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     let correct: boolean;
     let note: string | undefined;
     if (isTyped(ex)) {
-      const r = judgeSpelling(ex, value, typoUsed);
+      const r = judgeSpelling(ex, value, typoCount >= typoAllowance(player.level));
       if (r.verdict === 'near' || r.verdict === 'typo') {
         // 不算錯：說明為什麼不適合，讓使用者再想一次
-        if (r.verdict === 'typo') setTypoUsed(true);
+        if (r.verdict === 'typo') setTypoCount((n) => n + 1);
         setTryNote({ text: r.note, n: (tryNote?.n ?? 0) + 1 });
         fx('hint');
         return;
@@ -233,7 +254,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
             onClick={() => takeHint(step)}
             aria-label="提示"
           >
-            💡 提示{hints > 0 ? ` ${hints}/${maxHints(step)}` : ''}
+            <Icon name="bulb" size={20} /> 提示{hints > 0 ? ` ${hints}/${maxHints(step)}` : ''}
             {hints > 0 && <Sparkles />}
           </button>
           <Button disabled={!choice.trim()} onClick={() => check(step, choice, isRetry)}>
@@ -251,7 +272,7 @@ function Sparkles() {
     <span className="sparkles" aria-hidden>
       {Array.from({ length: 10 }, (_, i) => (
         <i key={i} style={{ ['--a' as string]: `${i * 36}deg`, ['--d' as string]: `${(i % 3) * 40}ms` }}>
-          {i % 2 ? '✦' : '★'}
+          <Icon name={i % 2 ? 'sparkle' : 'star'} size={14} />
         </i>
       ))}
     </span>
@@ -341,21 +362,33 @@ function ExerciseView(props: {
   onSubmit: (v: string) => void;
 }) {
   const { ex } = props;
-  const tag = props.retry
-    ? '🔁 再練一次'
+  const [tagIcon, tagText] = props.retry
+    ? ['retry', '再練一次']
     : ex.kind === 'review'
-      ? '🔄 複習'
+      ? ['cycle', '複習']
       : ex.type === 'idiom'
-        ? '💬 片語'
+        ? ['bubble', '片語']
         : ex.kind === 'grammar'
-          ? '📐 文法'
-          : '✨ 新單字';
+          ? ['ruler', '文法']
+          : ['sparkle', '新單字'];
   const tagClass = ex.kind === 'review' ? 'review' : ex.kind === 'grammar' ? 'grammar' : '';
   return (
     <>
       <div className="tag-row">
-        <span className={`tag ${tagClass}`}>{tag}</span>
-        {ex.theme && <span className="tag theme">{ex.theme}</span>}
+        <span className={`tag ${tagClass}`}>
+          <Icon name={tagIcon} size={16} /> {tagText}
+        </span>
+        {ex.theme && (
+          <span className="tag theme">
+            {ex.themeId && THEME_ICON[ex.themeId] ? (
+              <>
+                <Icon name={THEME_ICON[ex.themeId]} size={16} /> {ex.themeZh}
+              </>
+            ) : (
+              ex.theme
+            )}
+          </span>
+        )}
       </div>
       <h2 className="q-title">{TITLES[ex.type]}</h2>
       <div className="card">
@@ -376,12 +409,12 @@ function ExerciseView(props: {
         )}
         {props.hint.text && !props.locked && (
           <p key={props.hintCount} className="hint-text">
-            💡 {props.hint.text}
+            <Icon name="bulb" size={18} /> {props.hint.text}
           </p>
         )}
         {props.tryNote && (
           <p key={`t${props.tryNote.n}`} className="try-note" role="status">
-            🤔 {props.tryNote.text}
+            <MyMascot size={30} /> <span>{props.tryNote.text}</span>
           </p>
         )}
       </div>
@@ -436,15 +469,18 @@ function Feedback(props: { ex: Exercise; correct: boolean; note?: string; date: 
   return (
     <div className={`footer slide-up ${correct ? 'right' : 'wrong'}`} role="status">
       <div className="fb-head">
-        <h3>{correct ? `🎉 ${praise}` : '😵 差一點！'}</h3>
+        <h3 className="fb-title">
+          <MyMascot size={38} mood={correct ? 'cheer' : 'sad'} />
+          {correct ? praise : '差一點！'}
+        </h3>
         <div className="replay">
           {ex.word && (
             <button className="speak" onClick={() => speak(ex.word!.word)} aria-label="再聽一次單字">
-              🔊
+              <Icon name="speaker" size={22} />
             </button>
           )}
           <button className="speak wide" onClick={() => speak(sentenceWithAnswer(ex))} aria-label="再聽一次句子">
-            🔊 句子
+            <Icon name="speaker" size={20} /> 句子
           </button>
         </div>
       </div>
@@ -502,7 +538,9 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
   return (
     <div className="page">
       <div className="center" style={{ minHeight: 'auto', paddingTop: 30 }}>
-        <div className="trophy">🏆</div>
+        <div className="trophy">
+          <Icon name="trophy" size={76} />
+        </div>
         <h1 className="q-title" style={{ fontSize: '1.6rem' }}>
           今日第 {s.todayCount} 輪完成！
         </h1>
@@ -517,18 +555,44 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
             <div className="k">答對率</div>
           </div>
           <div className="reward st">
-            <div className="v">🔥{s.streak}</div>
+            <div className="v">
+              <Icon name="flame" size={22} />
+              {s.streak}
+            </div>
             <div className="k">連續天數</div>
           </div>
         </div>
-        {s.levelAfter > s.levelBefore && <div className="levelup">⬆️ 升級了！現在是 Lv.{s.levelAfter}</div>}
+        {s.bonus > 0 && <p className="muted small" style={{ margin: 0 }}>含 Lv.15「完成加碼」+{s.bonus} XP</p>}
+        {s.levelAfter > s.levelBefore && (
+          <div className="levelup">
+            <div className="lu-head">
+              <MyMascot size={56} mood="cheer" />
+              <span>
+                <Icon name="levelup" size={20} /> 升級了！現在是 Lv.{s.levelAfter}
+              </span>
+            </div>
+            {s.rewards.length > 0 && (
+              <ul className="lu-rewards">
+                {s.rewards.map((r) => (
+                  <li key={`${r.kind}${r.id}`}>
+                    <Icon name={{ evolve: 'sparkle', color: 'palette', accessory: 'gift', perk: 'shield' }[r.kind]} size={18} />
+                    <b>{r.name}</b> {r.desc}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {s.rewards.some((r) => r.kind === 'color' || r.kind === 'accessory') && (
+              <p className="small" style={{ margin: '4px 0 0' }}>點首頁左上角的頭像就能換裝</p>
+            )}
+          </div>
+        )}
         {s.difficulty && (
           <div className={`difficulty-note ${s.difficulty.to > s.difficulty.from ? 'up' : s.difficulty.to < s.difficulty.from ? 'down' : ''}`}>
             {s.difficulty.to > s.difficulty.from
-              ? `📈 表現很好！下一輪難度提升到 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`
+              ? <><Icon name="trendUp" size={18} /> 表現很好！下一輪難度提升到 {s.difficulty.to}（{DIFFICULTY_NAMES[s.difficulty.to - 1]}）</>
               : s.difficulty.to < s.difficulty.from
-                ? `📉 下一輪難度調整為 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}），先打穩基礎`
-                : `🎯 下一輪維持難度 ${s.difficulty.to}（${DIFFICULTY_NAMES[s.difficulty.to - 1]}）`}
+                ? <><Icon name="trendDown" size={18} /> 下一輪難度調整為 {s.difficulty.to}（{DIFFICULTY_NAMES[s.difficulty.to - 1]}），先打穩基礎</>
+                : <><Icon name="target" size={18} /> 下一輪維持難度 {s.difficulty.to}（{DIFFICULTY_NAMES[s.difficulty.to - 1]}）</>}
           </div>
         )}
         {s.wrongWords.length > 0 && (
@@ -545,7 +609,7 @@ function Done(props: { summary: Summary; onExit: () => void; onAgain: () => void
             回到地圖
           </Button>
           <Button variant="secondary" onClick={props.onAgain}>
-            🔁 再挑戰一輪
+            <Icon name="retry" size={20} /> 再挑戰一輪
           </Button>
         </div>
       </div>

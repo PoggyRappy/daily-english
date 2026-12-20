@@ -5,3 +5,6 @@ dist/
 *.local
 *.apk
 .claude/settings.local.json
+
+# 使用者匯出的學習備份（個人資料，不上傳）
+DE-backup*.json

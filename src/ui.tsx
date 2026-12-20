@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { addFlag, type FlagKind } from './db';
+import { Icon } from './icons';
 
 export function Button(props: {
   children: ReactNode;
@@ -48,7 +49,7 @@ export function FlagButton(props: { date: string; kind: FlagKind; refId: string;
         setDone(true);
       }}
     >
-      {done ? '已回報 ✓' : '⚑ 內容有問題'}
+      {done ? '已回報 ✓' : <><Icon name="flag" size={15} /> 內容有問題</>}
     </button>
   );
 }
@@ -67,7 +68,7 @@ export function SpeakButton(props: { text: string }) {
   if (typeof window !== 'undefined' && !('speechSynthesis' in window)) return null;
   return (
     <button className="speak" onClick={() => speak(props.text)} aria-label="發音">
-      🔊
+      <Icon name="speaker" size={22} />
     </button>
   );
 }

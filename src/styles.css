@@ -84,8 +84,15 @@ input:focus { outline: none; border-color: var(--teal); }
 .avatar {
   position: relative; width: 58px; height: 58px; border-radius: 50%; flex: none;
   background: linear-gradient(135deg, var(--sky), var(--teal)); border: 4px solid #fff; box-shadow: var(--shadow);
-  display: grid; place-items: center; font-size: 1.7rem;
+  display: grid; place-items: center; font-size: 1.7rem; padding: 0; cursor: pointer; font-family: inherit;
 }
+.avatar .face { width: 100%; height: 100%; border-radius: 50%; overflow: hidden; display: grid; place-items: center; }
+.avatar .face svg { margin-top: 10px; }
+.avatar:active { transform: scale(0.95); }
+.streak .n { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.theme-chip { white-space: nowrap; }
+.dock-side span:first-child { display: grid; place-items: center; }
+.go .ic { display: grid; place-items: center; }
 .avatar .lv {
   position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); background: var(--gold); color: #5a4100;
   font-size: 0.72rem; font-weight: 900; padding: 1px 8px; border-radius: 999px; border: 2px solid #fff; white-space: nowrap;
@@ -403,3 +410,51 @@ button.node:disabled { cursor: default; }
 .badge-item .b-icon { font-size: 1.6rem; }
 .badge-item .b-name { font-weight: 900; font-size: 0.85rem; color: var(--ink); }
 .badge-item .b-how { font-size: 0.7rem; color: var(--muted); line-height: 1.3; margin-top: 2px; }
+
+/* 冒險者面板 */
+.icon { display: inline-block; vertical-align: -0.2em; flex: none; }
+.modal.profile { max-height: 88vh; overflow-y: auto; }
+.profile-head { display: flex; align-items: center; gap: 14px; }
+.profile-head > div { flex: 1; }
+.profile-head .p-lv { font-size: 1.6rem; font-weight: 900; color: var(--ink); }
+.profile-head .bar { margin: 6px 0 4px; }
+.small { font-size: 0.8rem; }
+.p-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.p-grid div { background: #f4fbf9; border-radius: 14px; padding: 10px 4px; text-align: center; }
+.p-grid b { display: block; font-size: 1.25rem; font-weight: 900; color: var(--ink); }
+.p-grid span { font-size: 0.72rem; color: var(--muted); font-weight: 800; }
+.p-sub { margin: 14px 0 6px; font-size: 0.95rem; font-weight: 900; }
+.p-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.p-facts li { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 700; color: var(--ink); line-height: 1.4; }
+.reward-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.reward-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: #f3f5f8; opacity: 0.75; }
+.reward-list li.got { background: linear-gradient(90deg, #fff4d0, #fffaf0 80%); opacity: 1; }
+.reward-list .r-lv { font-weight: 900; width: 44px; color: var(--teal-dark); font-size: 0.85rem; }
+.reward-list .r-text { flex: 1; display: flex; flex-direction: column; }
+.reward-list .r-text small { color: var(--muted); font-size: 0.72rem; line-height: 1.3; }
+.reward-list .r-xp { font-size: 0.72rem; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.dress-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.dress-row button { border: 2px solid transparent; background: #f4f7fa; border-radius: 14px; padding: 6px 8px; font: inherit; font-size: 0.75rem; font-weight: 800; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; min-width: 58px; }
+.dress-row button.on { border-color: var(--teal); background: #e8f7f4; }
+.dress-row button:disabled { opacity: 0.5; cursor: default; }
+.swatch i { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #1b2a40; display: grid; place-items: center; }
+.acc svg { display: block; }
+
+/* 題目畫面的新圖示 */
+.fb-title { display: flex; align-items: center; gap: 8px; }
+.fb-title svg { flex: none; }
+.try-note { display: flex; align-items: center; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; }
+.hint-btn, .speak.wide { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.reward.st .v { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.difficulty-note svg { margin-right: 2px; }
+.levelup .lu-head { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.levelup .lu-head span { display: inline-flex; align-items: center; gap: 4px; }
+.lu-rewards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; text-align: left; font-size: 0.85rem; font-weight: 700; }
+.lu-rewards li { display: flex; align-items: center; gap: 6px; }
+.tab { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.flag { display: inline-flex; align-items: center; gap: 4px; }
+.btn svg { margin-right: 4px; }
+.stat-tile .k, .k { display: inline-flex; align-items: center; gap: 4px; }
+.badge-item:not(.on) .b-icon svg { filter: grayscale(1); opacity: 0.45; }
+.speak { display: inline-grid; place-items: center; }

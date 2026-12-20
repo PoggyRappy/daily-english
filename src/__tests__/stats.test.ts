@@ -44,7 +44,7 @@ describe('週報（用假資料手算比對）', () => {
   });
 
   test('弱點：近 7 天（含今天）完成的關卡裡答錯的文法點', () => {
-    expect(weakPoints(sessions, '2026-12-19')).toEqual(['present perfect', 'relative clauses']);
+    expect(weakPoints(sessions, '2026-12-19')).toEqual([]); // 12/18 全部答對，都克服了
     expect(weakPoints([...sessions, lesson('2026-12-19', ['G3'], 0)], '2026-12-19')).toContain('past simple');
   });
 });
@@ -105,5 +105,16 @@ describe('和上週比較、徽章、小芽的話', () => {
     expect(note).toContain('難度也往上升');
     expect(note).toContain('多做了 2 輪');
     expect(weeklyNote(weekCompare([], '2026-12-20'), 0)).toContain('第一輪');
+  });
+});
+
+describe('弱點不會無限重複', () => {
+  test('最近一次答對就移除，最多 2 個；recentTopics 列出最近幾輪的文法點（不含片語）', async () => {
+    const { recentTopics } = await import('../stats');
+    const a = lesson('2026-12-18', ['G1', 'G2', 'G3'], 0);
+    const b = lesson('2026-12-19', [], 0); // 之後全對：全部克服
+    expect(weakPoints([a], '2026-12-19')).toEqual(['past simple', 'present perfect']);
+    expect(weakPoints([a, b], '2026-12-19')).toEqual([]);
+    expect(recentTopics([a, b], 1).sort()).toEqual(['future perfect', 'past simple', 'present perfect', 'relative clauses']);
   });
 });
