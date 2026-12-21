@@ -10,6 +10,7 @@ import {
   saveSettings,
   setApiKey,
   type AppSettings,
+  ROUND_SIZES,
 } from '../db';
 import { todayKey } from '../dates';
 import { fx, setFxPrefs } from '../fx';
@@ -247,7 +248,7 @@ export function SettingsScreen(props: { onExit: () => void }) {
               ))}
             </div>
             <p className="muted">
-              目標 {DIFFICULTY_NAMES[settings.difficulty - 1]}：每輪單字{' '}
+              目標 {DIFFICULTY_NAMES[settings.difficulty - 1]}：每套單字{' '}
               {Object.entries(levelCounts(settings.wordsPerDay, settings.difficulty))
                 .map(([lv, n]) => `${lv} ${n} 個`)
                 .join('、')}
@@ -261,13 +262,27 @@ export function SettingsScreen(props: { onExit: () => void }) {
               />
               自動調整：一輪答對 85% 以上升一級，未滿 60% 降一級
             </label>
-            <h2>每輪單字數</h2>
+            <h2>每輪題數</h2>
+            <p className="muted small">一輪練習出幾題。準備好的題目沒出完的，會留到下一輪先出。</p>
+            <div className="chips">
+              {ROUND_SIZES.map((v) => (
+                <button
+                  key={v}
+                  className={`pick ${settings.roundSize === v ? 'on' : ''}`}
+                  onClick={() => update({ roundSize: v }, `每輪改為 ${v} 題，下一輪開始套用。`)}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            <h2>每套單字數</h2>
+            <p className="muted small">AI 每準備一套題目放幾個新單字。</p>
             <div className="chips">
               {WORD_OPTIONS.map((v) => (
                 <button
                   key={v}
                   className={`pick ${settings.wordsPerDay === v ? 'on' : ''}`}
-                  onClick={() => update({ wordsPerDay: v }, `每輪改為 ${v} 個單字，下一份新題目開始套用。`)}
+                  onClick={() => update({ wordsPerDay: v }, `每套改為 ${v} 個單字，下一份新題目開始套用。`)}
                 >
                   {v}
                 </button>

@@ -81,6 +81,8 @@ export function HomeScreen(props: {
   const readyList = data.sessions.filter((s) => !s.completed && s.content);
   const next = readyList[0];
   const ready = !!next;
+  // 上一輪沒出到、留到這一輪先出的題數
+  const leftover = Math.min(data.settings.roundSize, readyList.reduce((a, s) => a + (s.queue?.length ?? 0), 0));
   const totalXp = done.reduce((a, s) => a + s.xp, 0);
   const lv = levelInfo(totalXp);
   // 連續保護蓋住的日子也算有練習
@@ -169,7 +171,7 @@ export function HomeScreen(props: {
                   <br />
                 </>
               )}
-              {next!.content!.words.length} 個新單字・{next!.content!.grammar.length} 題文法與片語
+              本輪 {data.settings.roundSize} 題{leftover > 0 ? `（先出上次留下的 ${leftover} 題）` : ''}
               {data.due > 0 ? `・${data.due} 個複習` : ''}・每答對一題 +10 XP
             </p>
             <p className="muted small ready-count">

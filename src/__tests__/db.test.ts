@@ -115,13 +115,13 @@ test('標記有問題、設定與金鑰', async () => {
 
   expect(await loadSettings()).toEqual({
     wordsPerDay: 10, c1Ratio: 0.5, reminderTime: '21:00', provider: 'gemini', difficulty: 3, autoDifficulty: true,
-    sound: true, vibrate: true,
+    sound: true, vibrate: true, roundSize: 10,
   });
-  await saveSettings({ wordsPerDay: 8, c1Ratio: 0, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false, sound: false, vibrate: true });
+  await saveSettings({ wordsPerDay: 8, c1Ratio: 0, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false, sound: false, vibrate: true, roundSize: 20 });
   // C1 比例跟著難度走
   expect(await loadSettings()).toEqual({
     wordsPerDay: 8, c1Ratio: 0.3, reminderTime: '20:30', provider: 'claude', difficulty: 2, autoDifficulty: false,
-    sound: false, vibrate: true,
+    sound: false, vibrate: true, roundSize: 20,
   });
 
   await setApiKey('gemini', '  AIza-test  ');

@@ -27,6 +27,7 @@ export interface Exercise {
   idiom?: string; // 片語題：句子裡要標出的片語
   word?: Word;
   grammar?: Grammar;
+  lessonId?: number; // 來自哪一套題目（一輪可能跨兩套）
 }
 
 export type Rng = () => number;

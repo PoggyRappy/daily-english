@@ -1,8 +1,12 @@
 // 週報與近期弱點的計算（純函式，方便測試）。
 import { addDays } from './dates';
+import type { Exercise } from './lesson';
 import type { Cefr, DailyContent, ItemResult } from './schema';
 
-/** 一關的紀錄。一天可以玩很多關；date 是完成的那天（還沒完成時是產生的那天）。 */
+/**
+ * 一關的紀錄。一天可以玩很多關；date 是完成的那天（還沒完成時是產生的那天）。
+ * 還沒完成的是 AI 準備好的一套題目；完成的是玩過的一輪（題數照設定，可能來自一套或兩套）。
+ */
 export interface SessionRecord {
   id: number; // 第幾關（從 1 開始）
   date: string;
@@ -11,6 +15,7 @@ export interface SessionRecord {
   xp: number;
   completed: boolean;
   difficulty?: number; // 產生這一輪時的難度（舊資料沒有）
+  queue?: Exercise[]; // 還沒完成的一套：組好、還沒出過的題目（第一次練到這套時才組）
 }
 
 /** 答對率（0–100，四捨五入）；沒有題目回傳 null。 */

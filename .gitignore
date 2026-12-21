@@ -8,3 +8,6 @@ dist/
 
 # 使用者匯出的學習備份（個人資料，不上傳）
 DE-backup*.json
+
+# FB 貼文素材（不上傳）
+fb-post/

@@ -181,6 +181,34 @@ export async function addLesson(content: DailyContent, today: string, difficulty
   return lesson;
 }
 
+/** 更新一套題目（例如出過的題目從 queue 拿掉）。 */
+export async function putLesson(lesson: Session): Promise<void> {
+  const db = await getDb();
+  await db.put('lessons', lesson);
+}
+
+export async function deleteLesson(id: number): Promise<void> {
+  const db = await getDb();
+  await db.delete('lessons', id);
+}
+
+/** 存一輪做完的紀錄（編號接在最後面），回傳它的編號。 */
+export async function addCompletedRound(
+  content: DailyContent,
+  today: string,
+  results: ItemResult[],
+  xp: number,
+  difficulty?: number,
+): Promise<number> {
+  const db = await getDb();
+  const tx = db.transaction('lessons', 'readwrite');
+  const last = await tx.store.openCursor(null, 'prev');
+  const id = (last?.value.id ?? 0) + 1;
+  await tx.store.put({ id, date: today, content, results, xp, completed: true, difficulty });
+  await tx.done;
+  return id;
+}
+
 /** 關卡完成：存結果、經驗值，日期記成完成的那天。 */
 export async function completeLesson(id: number, today: string, results: ItemResult[], xp: number): Promise<void> {
   const db = await getDb();
@@ -212,7 +240,11 @@ export interface AppSettings extends GenerateSettings {
   autoDifficulty: boolean; // 依答對率自動調整難度
   sound: boolean; // 答題音效
   vibrate: boolean; // 答題震動
+  roundSize: number; // 每輪出幾題（5、10、20、30）；一套題目沒出完的留到下一輪
 }
+
+/** 每輪題數的選項。 */
+export const ROUND_SIZES = [5, 10, 20, 30];
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   ...DEFAULT_SETTINGS,
@@ -222,6 +254,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   autoDifficulty: true,
   sound: true,
   vibrate: true,
+  roundSize: 10,
 };
 
 /** 舊設定只有 C1 比例：換成最接近的難度。 */
@@ -249,6 +282,7 @@ export async function loadSettings(): Promise<AppSettings> {
     autoDifficulty: typeof s.autoDifficulty === 'boolean' ? s.autoDifficulty : DEFAULT_APP_SETTINGS.autoDifficulty,
     sound: typeof s.sound === 'boolean' ? s.sound : DEFAULT_APP_SETTINGS.sound,
     vibrate: typeof s.vibrate === 'boolean' ? s.vibrate : DEFAULT_APP_SETTINGS.vibrate,
+    roundSize: ROUND_SIZES.includes(s.roundSize as number) ? (s.roundSize as number) : DEFAULT_APP_SETTINGS.roundSize,
     reminderTime: typeof s.reminderTime === 'string' ? s.reminderTime : DEFAULT_APP_SETTINGS.reminderTime,
     provider: isProvider(s.provider) ? s.provider : DEFAULT_APP_SETTINGS.provider,
   };

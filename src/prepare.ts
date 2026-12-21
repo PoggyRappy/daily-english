@@ -53,6 +53,11 @@ function generateOne(): Promise<Session> {
   return p;
 }
 
+/** 請 AI 再產生一套（已經在產生的話就等那一套）。 */
+export function generateNext(): Promise<Session> {
+  return generateOne();
+}
+
 /** 下一套要玩的題目：有準備好的就用最早的那套，沒有才當場產生。 */
 export async function ensureNextLesson(): Promise<Session> {
   const pending = await pendingLesson();

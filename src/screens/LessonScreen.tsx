@@ -4,13 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { todayKey } from '../dates';
 import {
   allSessions,
-  completeLesson,
-  dueWords,
   loadSettings,
-  recordReview,
-  saveLearnedWords,
   saveSettings,
-  type Session,
 } from '../db';
 import {
   completionBonus,
@@ -27,7 +22,6 @@ import { Icon, THEME_ICON } from '../icons';
 import { MyMascot, refreshPlayer, usePlayer } from '../player';
 import {
   BLANK,
-  buildLesson,
   checkAnswer,
   judgeSpelling,
   isTyped,
@@ -39,7 +33,8 @@ import {
   type HintState,
 } from '../lesson';
 import { fx, setFxPrefs } from '../fx';
-import { ensureNextLesson, fillBuffer } from '../prepare';
+import { fillBuffer } from '../prepare';
+import { finishRound, nextRound } from '../round';
 import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
 import { Button, FlagButton, Loading, speak } from '../ui';
@@ -60,7 +55,7 @@ interface Summary {
 
 export function LessonScreen(props: { onExit: () => void; onAgain: () => void }) {
   const today = todayKey();
-  const [lesson, setLesson] = useState<Session | null>(null);
+  const [round, setRound] = useState<Exercise[] | null>(null); // 這一輪原本的題目（不含答錯重練）
   const [queue, setQueue] = useState<Exercise[]>([]);
   const [pos, setPos] = useState(0);
   const [results, setResults] = useState<Map<string, ItemResult>>(new Map());
@@ -78,12 +73,13 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     let cancelled = false;
     (async () => {
       try {
-        loadSettings().then(setFxPrefs);
-        const l = await ensureNextLesson();
-        const due = (await dueWords(today)).map((w) => w.word);
+        const settings = await loadSettings();
+        setFxPrefs(settings);
+        // 一輪的題數照設定；上一輪沒出到的題目會先出
+        const exercises = await nextRound(settings.roundSize, today);
         if (cancelled) return;
-        setLesson(l);
-        setQueue(buildLesson(l.content!.words, l.content!.grammar, due, Math.random, l.content!.themes ?? []));
+        setRound(exercises);
+        setQueue(exercises);
         setPos(0);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -103,9 +99,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     const xpBefore = before.reduce((a, s) => a + s.xp, 0);
     const bonus = completionBonus(levelInfo(xpBefore).level);
     const xp = xpForLesson(list) + bonus;
-    await saveLearnedWords(lesson!.content!.words, today, list);
-    for (const r of list.filter((x) => x.kind === 'review')) await recordReview(r.ref, r.correct, today);
-    await completeLesson(lesson!.id, today, list, xp);
+    const roundNo = await finishRound(round!, final, xp, today);
     // 自動調整難度：要在準備下一關之前存好，下一關才會套用
     const settings = await loadSettings();
     let difficulty: Summary['difficulty'] = null;
@@ -118,7 +112,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     const levelBefore = levelInfo(xpBefore).level;
     const levelAfter = levelInfo(xpBefore + xp).level;
     setSummary({
-      lessonNo: lesson!.id,
+      lessonNo: roundNo,
       todayCount: before.filter((s) => s.date === today).length + 1,
       xp,
       accuracy: accuracy(list) ?? 0,
@@ -183,7 +177,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   }
 
   const exit = () => {
-    if (summary || !lesson || window.confirm('確定要離開嗎？這一輪的進度不會保存。')) props.onExit();
+    if (summary || !round || window.confirm('確定要離開嗎？這一輪的題目會留到下次再練。')) props.onExit();
   };
 
   if (error) {
@@ -209,7 +203,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     );
   }
   if (summary) return <Done summary={summary} onExit={props.onExit} onAgain={props.onAgain} />;
-  if (!lesson || !step) return <Loading message="AI 正在準備新的題目…" />;
+  if (!round || !step) return <Loading message="AI 正在準備新的題目…" />;
 
   const progress = Math.round((pos / total) * 100);
   const isRetry = step.id.endsWith(':retry');
