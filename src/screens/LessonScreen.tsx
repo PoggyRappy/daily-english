@@ -1,6 +1,6 @@
 // 關卡：一次一題，答完馬上看對錯和中文解釋；答錯的題目會在最後改成拼字再練一次。
 // 一天可以玩很多關，每完成一關都有經驗值。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayKey } from '../dates';
 import {
   allSessions,
@@ -26,6 +26,9 @@ import {
   judgeSpelling,
   isTyped,
   hintState,
+  isPractice,
+  recallExercise,
+  recallLimit,
   maxHints,
   retryExercise,
   sentenceWithAnswer,
@@ -37,7 +40,7 @@ import { fillBuffer } from '../prepare';
 import { finishRound, nextRound } from '../round';
 import type { ItemResult } from '../schema';
 import { accuracy } from '../stats';
-import { Button, FlagButton, Loading, speak } from '../ui';
+import { Button, FlagButton, Loading, speak, speakAll } from '../ui';
 
 interface Summary {
   lessonNo: number;
@@ -68,6 +71,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const autoSpeak = useRef(true); // 答完題自動朗讀（設定可關）
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +79,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
       try {
         const settings = await loadSettings();
         setFxPrefs(settings);
+        autoSpeak.current = settings.autoSpeak;
         // 一輪的題數照設定；上一輪沒出到的題目會先出
         const exercises = await nextRound(settings.roundSize, today);
         if (cancelled) return;
@@ -161,11 +166,19 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
     setTryNote(null);
     setFeedback({ correct, note });
     fx(correct ? 'right' : 'wrong');
-    if (correct) speakAnswer(ex);
+    if (autoSpeak.current) speakAnswer(ex);
     if (!retry && !results.has(ex.id)) {
       setResults(new Map(results).set(ex.id, { kind: ex.kind, ref: ex.ref, type: ex.type, correct, hinted: hints > 0 }));
       // 答錯的題目排到最後再練一次（不影響分數）
       if (!correct) setQueue([...queue, retryExercise(ex)]);
+      // 答對的新字：隔幾題換一種題型再考一次（不影響分數），一輪最多約三成的字
+      else if (ex.kind === 'new' && queue.filter((q) => q.id.endsWith(':again')).length < recallLimit(round?.length ?? 10)) {
+        const again = recallExercise(ex);
+        if (again) {
+          const at = Math.min(queue.length, pos + 4);
+          setQueue([...queue.slice(0, at), again, ...queue.slice(at)]);
+        }
+      }
     }
   }
 
@@ -208,7 +221,7 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   if (!round || !step) return <Loading message="AI 正在準備新的題目…" />;
 
   const progress = Math.round((pos / total) * 100);
-  const isRetry = step.id.endsWith(':retry');
+  const isRetry = isPractice(step);
 
   return (
     <div
@@ -309,8 +322,10 @@ function Sparkles() {
   );
 }
 
+/** 答完題念出來：單字題先念單字再念完整例句，文法題念填好答案的句子（片語題念原句）。 */
 function speakAnswer(ex: Exercise) {
-  if (ex.word) speak(ex.word.word);
+  if (ex.word) speakAll([ex.word.word, sentenceWithAnswer(ex)]);
+  else if (ex.grammar) speakAll([sentenceWithAnswer(ex)]);
 }
 
 const TITLES: Record<Exercise['type'], string> = {
@@ -408,8 +423,10 @@ function ExerciseView(props: {
   onSubmit: (v: string) => void;
 }) {
   const { ex } = props;
-  const [tagIcon, tagText] = props.retry
-    ? ['retry', '再練一次']
+  const [tagIcon, tagText] = ex.id.endsWith(':again')
+    ? ['sparkle', '再記一次']
+    : props.retry
+      ? ['retry', '再練一次']
     : ex.kind === 'review'
       ? ['cycle', '複習']
       : ex.type === 'idiom'
@@ -560,8 +577,14 @@ function Feedback(props: { ex: Exercise; correct: boolean; note?: string; date: 
       {ex.word && (
         <>
           <p>
+            {ex.word.emoji && <span className="word-emoji">{ex.word.emoji}</span>}
             <b lang="en">{ex.word.word}</b>（{ex.word.pos}）{ex.word.meaning_zh}
           </p>
+          {ex.word.memory_zh && (
+            <p className="memory-tip">
+              <Icon name="bulb" size={16} /> 記法：{ex.word.memory_zh}
+            </p>
+          )}
           <p className="muted">
             <span lang="en">{ex.sentence ?? ex.word.example}</span>
             <br />

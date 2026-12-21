@@ -365,6 +365,8 @@ button.node:disabled { cursor: default; }
 .prompt .seg.sel { background: #e3f2ff; }
 .prompt .seg.bad { border-bottom-color: var(--coral); background: #ffe9e6; }
 .opt .mark { color: var(--sky-dark); margin-right: 6px; }
+.word-emoji { font-size: 1.25em; margin-right: 6px; vertical-align: -0.1em; }
+.memory-tip { background: rgba(255, 246, 214, 0.9); border-radius: 12px; padding: 6px 10px; font-weight: 600; line-height: 1.5; }
 .opt.sentence-opt { font-weight: 600; line-height: 1.45; text-align: left; }
 .sent-note { margin: 0; }
 .prompt mark.idiom { background: linear-gradient(transparent 55%, #ffe28a 55%); color: inherit; font-weight: 900; padding: 0 2px; }

@@ -26,6 +26,7 @@ async function ensureQueue(set: Session, today: string, rng: Rng): Promise<Exerc
 /** 組出這一輪的題目，剛好 size 題：先出上一輪留下的，不夠再從下一套接（沒有就請 AI 產生）。 */
 export async function nextRound(size: number, today: string, rng: Rng = Math.random): Promise<Exercise[]> {
   const out: Exercise[] = [];
+  const rest: Exercise[] = []; // 用到的套裡，這一輪還輪不到的題目
   const used = new Set<number>();
   while (out.length < size) {
     let set = (await allSessions()).find((s) => !s.completed && s.content && !used.has(s.id));
@@ -36,7 +37,35 @@ export async function nextRound(size: number, today: string, rng: Rng = Math.ran
       await deleteLesson(set.id); // 空的一套（不該發生），丟掉換下一套
       continue;
     }
-    out.push(...queue.slice(0, size - out.length));
+    const take = queue.slice(0, size - out.length);
+    out.push(...take);
+    rest.push(...queue.slice(take.length));
+  }
+  return mixRound(out, rest);
+}
+
+const isIdiom = (e: Exercise) => e.type === 'idiom';
+const isGrammar = (e: Exercise) => e.kind === 'grammar' && e.type !== 'idiom';
+
+/**
+ * 每輪至少要有 1 題片語、1 題文法：這一輪沒有的話，從同一套後面拉一題上來，
+ * 換掉這一輪靠後面的一題單字（被換掉的那題還在套裡，下一輪先出）。
+ */
+export function mixRound(round: Exercise[], rest: Exercise[]): Exercise[] {
+  const out = [...round];
+  const pool = [...rest];
+  for (const want of [isIdiom, isGrammar]) {
+    if (out.some(want)) continue;
+    const pick = pool.find(want);
+    if (!pick) continue;
+    // 放在後半段、前一題不是文法題的位置，避免文法題連在一起
+    const g = (k: number) => out[k]?.kind === 'grammar';
+    let i = out.length - 1;
+    while (i > 0 && (g(i) || g(i - 1) || g(i + 1))) i--;
+    if (i <= 0) i = out.findLastIndex((e) => e.kind !== 'grammar'); // 找不到不相鄰的位置，就放在最後一題單字
+    if (i <= 0) continue;
+    out[i] = pick;
+    pool.splice(pool.indexOf(pick), 1);
   }
   return out;
 }

@@ -3,7 +3,7 @@ export const WORDS = [
   'ambiguous', 'mitigate', 'tenacious', 'alleviate', 'candid',
 ];
 
-/** 一份合格的關卡內容（10 個字、5 題文法區題目）。 */
+/** 一份合格的關卡內容（10 個字、6 題文法區題目）。 */
 export function validContent() {
   return {
     words: WORDS.map((w, i) => ({
@@ -16,6 +16,8 @@ export function validContent() {
       example_zh: `經理說新計畫對整個團隊來說相當${i}。`,
       distractors: [`${w}x`, `${w}y`, `${w}z`],
       theme: '',
+      memory_zh: `記憶${i}：拆成字根記`,
+      emoji: '💡',
       fill: {
         sentence: `Everyone at the meeting agreed that her reply was ${w} and clear.`,
         sentence_zh: `會議上大家都同意她的回覆${i}又清楚。`,
@@ -67,6 +69,17 @@ export function validContent() {
         accepted: [] as string[],
         explanation_zh: '口語，形容事情很容易',
         explanation_en: 'Something very easy.',
+      },
+      {
+        id: 'G6',
+        format: 'idiom' as const,
+        topic: 'put off',
+        question: 'We had to put off the meeting until next week.',
+        options: ['A. 延後', 'B. 取消', 'C. 脫下', 'D. 提前'],
+        answer: 'A' as const,
+        accepted: [] as string[],
+        explanation_zh: '片語動詞，把事情延到之後再做',
+        explanation_en: 'To postpone something.',
       },
     ],
   };

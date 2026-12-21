@@ -14,8 +14,8 @@ export interface GenerateSettings {
   usedIdioms?: string[]; // 之前出過的片語，不能再出（小寫）
 }
 
-/** 每輪文法區各題型的題數：填空選擇 2、找錯誤 1（四種找錯題型之一）、動詞形式 1、片語意思 1。 */
-export const GRAMMAR_PLAN = { choice: 2, error: 1, verb: 1, idiom: 1 } as const;
+/** 每套文法區各題型的題數：填空選擇 2、找錯誤 1（四種找錯題型之一）、動詞形式 1、片語意思 2（每輪至少出到 1 題片語）。 */
+export const GRAMMAR_PLAN = { choice: 2, error: 1, verb: 1, idiom: 2 } as const;
 type PlanKey = keyof typeof GRAMMAR_PLAN;
 /** 題型歸到哪一類計算題數（四種找錯題型都算 error）。 */
 export const planKey = (f: GrammarFormat): PlanKey => (isErrorFormat(f) ? 'error' : (f as PlanKey));
@@ -171,6 +171,8 @@ export function validateDailyContent(
     seen.add(key);
     if (isLearned(w.word, learnedWords)) errors.push(`已學過的單字：${w.word}`);
     if (!w.meaning_zh.trim()) errors.push(`沒有中文意思：${w.word}`);
+    if (w.memory_zh !== undefined && (!w.memory_zh.trim() || w.memory_zh.length > 80)) errors.push(`${w.word} 的 memory_zh 要有一句不超過 45 字的記憶提示`);
+    if (w.emoji !== undefined && (!w.emoji.trim() || /[A-Za-z0-9]/.test(w.emoji) || [...w.emoji.trim()].length > 8)) errors.push(`${w.word} 的 emoji 要是 1 個 emoji`);
     // 填空題要從例句挖掉這個字，所以例句一定要用到它
     if (!containsWord(w.example, w.word)) errors.push(`例句沒有用到單字：${w.word}（${w.example}）`);
     const ds = (w.distractors ?? []).map((d) => d.toLowerCase().trim());

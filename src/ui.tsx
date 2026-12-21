@@ -64,6 +64,18 @@ export function speak(text: string): void {
   window.speechSynthesis.speak(u);
 }
 
+/** 依序念出幾段英文（例如單字再念例句），中間稍微停一下。 */
+export function speakAll(texts: string[]): void {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  texts.filter((t) => t.trim()).forEach((text, i) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.rate = i === 0 ? 0.85 : 0.9;
+    window.speechSynthesis.speak(u);
+  });
+}
+
 export function SpeakButton(props: { text: string }) {
   if (typeof window !== 'undefined' && !('speechSynthesis' in window)) return null;
   return (

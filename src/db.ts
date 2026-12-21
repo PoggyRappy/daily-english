@@ -240,6 +240,7 @@ export interface AppSettings extends GenerateSettings {
   autoDifficulty: boolean; // 依答對率自動調整難度
   sound: boolean; // 答題音效
   vibrate: boolean; // 答題震動
+  autoSpeak: boolean; // 答完題自動念單字和例句
   roundSize: number; // 每輪出幾題（5、10、20、30）；一套題目沒出完的留到下一輪
 }
 
@@ -254,6 +255,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   autoDifficulty: true,
   sound: true,
   vibrate: true,
+  autoSpeak: true,
   roundSize: 10,
 };
 
@@ -282,6 +284,7 @@ export async function loadSettings(): Promise<AppSettings> {
     autoDifficulty: typeof s.autoDifficulty === 'boolean' ? s.autoDifficulty : DEFAULT_APP_SETTINGS.autoDifficulty,
     sound: typeof s.sound === 'boolean' ? s.sound : DEFAULT_APP_SETTINGS.sound,
     vibrate: typeof s.vibrate === 'boolean' ? s.vibrate : DEFAULT_APP_SETTINGS.vibrate,
+    autoSpeak: typeof s.autoSpeak === 'boolean' ? s.autoSpeak : DEFAULT_APP_SETTINGS.autoSpeak,
     roundSize: ROUND_SIZES.includes(s.roundSize as number) ? (s.roundSize as number) : DEFAULT_APP_SETTINGS.roundSize,
     reminderTime: typeof s.reminderTime === 'string' ? s.reminderTime : DEFAULT_APP_SETTINGS.reminderTime,
     provider: isProvider(s.provider) ? s.provider : DEFAULT_APP_SETTINGS.provider,

@@ -309,6 +309,31 @@ export function buildLesson(
   return interleave(shuffle([...reviewEx, ...newEx], rng), grammarEx, rng);
 }
 
+/** 一輪最多幾個字會「再記一次」：約三成，至少 2 個。 */
+export function recallLimit(roundSize: number): number {
+  return Math.max(2, Math.round(roundSize * 0.3));
+}
+
+/**
+ * 答對的新字，幾題後換一種題型再考一次（不計分），讓這個字在同一輪多出現一次、加深記憶。
+ * 換不出不同題型（例如片語沒辦法出拼字）就回傳 null。
+ */
+export function recallExercise(ex: Exercise, rng: Rng = Math.random): Exercise | null {
+  if (!ex.word || ex.kind !== 'new') return null;
+  const order: ExerciseType[] = ex.type === 'spell' ? ['zh2en', 'cloze'] : ex.type === 'zh2en' ? ['spell', 'cloze'] : ['spell', 'zh2en'];
+  for (const t of order) {
+    const e = wordExercise(ex.word, t, 'new', [ex.word], rng);
+    if (e.type !== ex.type)
+      return { ...e, id: `${ex.id}:again`, theme: ex.theme, themeId: ex.themeId, themeZh: ex.themeZh, lessonId: ex.lessonId };
+  }
+  return null;
+}
+
+/** 練習用、不計分的題目：答錯重練、再記一次。 */
+export function isPractice(ex: Exercise): boolean {
+  return ex.id.endsWith(':retry') || ex.id.endsWith(':again');
+}
+
 /** 答錯後排到最後再練一次：同一種題型重出（選項重新洗牌），文法題原題再做。 */
 export function retryExercise(ex: Exercise, rng: Rng = Math.random): Exercise {
   const retry =

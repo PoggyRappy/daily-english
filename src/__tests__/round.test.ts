@@ -61,3 +61,29 @@ test('一輪照設定的題數出，沒出到的留到下一輪先出', async ()
   for (const r of r2.results!.filter((x) => x.kind === 'grammar'))
     expect(r2.content!.grammar.some((g) => g.id === r.ref)).toBe(true);
 });
+
+test('每輪至少有 1 題片語、1 題文法；換下來的單字留到下一輪', async () => {
+  const { mixRound } = await import('../round');
+  const ex = (id: string, kind: Exercise['kind'], type: Exercise['type']) => ({ id, kind, type, ref: id, prompt: '', answer: '' }) as Exercise;
+  const words = Array.from({ length: 5 }, (_, i) => ex(`w${i}`, 'new', 'cloze'));
+  const rest = [ex('w5', 'new', 'cloze'), ex('g1', 'grammar', 'grammar'), ex('i1', 'grammar', 'idiom')];
+  const out = mixRound(words, rest);
+  expect(out).toHaveLength(5);
+  expect(out.some((e) => e.type === 'idiom')).toBe(true);
+  expect(out.some((e) => e.type === 'grammar')).toBe(true);
+  expect(out[0].id).toBe('w0');
+  // 文法題不相鄰
+  for (let i = 1; i < out.length; i++) expect(out[i].kind === 'grammar' && out[i - 1].kind === 'grammar').toBe(false);
+  // 本來就有的就不換
+  expect(mixRound([...words.slice(0, 4), rest[2]], rest).map((e) => e.id)).toEqual(['w0', 'w1', 'g1', 'w3', 'i1']);
+});
+
+test('實際三輪（每輪 10 題）每輪都有片語', async () => {
+  await fillBuffer();
+  for (let r = 0; r < 3; r++) {
+    const round = await nextRound(10, TODAY);
+    expect(round.some((e) => e.type === 'idiom')).toBe(true);
+    expect(round.some((e) => e.kind === 'grammar' && e.type !== 'idiom')).toBe(true);
+    await finishRound(round, allRight(round), 0, TODAY);
+  }
+});

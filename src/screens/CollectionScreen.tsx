@@ -129,7 +129,11 @@ export function CollectionScreen(props: { onExit: () => void }) {
                 <MasteryIcon m={mastery(open)} size={16} /> {LABEL[mastery(open)]}
               </span>
             </div>
-            <div className="zh-big">{open.word.meaning_zh}</div>
+            <div className="zh-big">
+              {open.word.emoji && <span className="word-emoji">{open.word.emoji}</span>}
+              {open.word.meaning_zh}
+            </div>
+            {open.word.memory_zh && <p className="memory-tip">記法：{open.word.memory_zh}</p>}
             <p className="muted" lang="en">
               {open.word.definition_en}
             </p>

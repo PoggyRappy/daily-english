@@ -163,7 +163,7 @@ describe('文法區題型檢查', () => {
     c.grammar[4].format = 'choice';
     const r = validateDailyContent(c, []);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.join('\n')).toMatch('format 為 idiom 的題目應為 1 題，實際 0 題');
+    if (!r.ok) expect(r.errors.join('\n')).toMatch('format 為 idiom 的題目應為 2 題，實際 1 題');
   });
   test('找錯誤題的選項要依序出現在句子裡，且要附改正寫法', () => {
     const c = validContent();

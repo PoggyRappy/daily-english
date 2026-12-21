@@ -51,8 +51,8 @@ describe('buildLesson', () => {
   const exercises = buildLesson(c.words, c.grammar, [c.words[0]], seeded());
 
   test('每個字、每題文法各出一題，沒有先給答案的介紹卡', () => {
-    expect(exercises).toHaveLength(1 + 10 + 5);
-    expect(exercises.filter((e) => e.kind === 'grammar')).toHaveLength(5);
+    expect(exercises).toHaveLength(1 + 10 + 6);
+    expect(exercises.filter((e) => e.kind === 'grammar')).toHaveLength(6);
   });
 
   test('順序是打散的，不是照 AI 給的單字順序', () => {
@@ -65,7 +65,7 @@ describe('buildLesson', () => {
     for (let seed = 1; seed <= 50; seed++) {
       const ex = buildLesson(c.words, c.grammar, [], seeded(seed));
       const pos = ex.map((e, i) => (e.kind === 'grammar' ? i : -1)).filter((i) => i >= 0);
-      expect(pos).toHaveLength(5);
+      expect(pos).toHaveLength(6);
       expect(pos[0]).toBeGreaterThan(0);
       for (let i = 1; i < pos.length; i++) expect(pos[i] - pos[i - 1]).toBeGreaterThan(1);
     }

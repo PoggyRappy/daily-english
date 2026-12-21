@@ -314,6 +314,14 @@ export function SettingsScreen(props: { onExit: () => void }) {
               />
               答題時震動{'vibrate' in navigator ? '' : '（這個瀏覽器不支援）'}
             </label>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={settings.autoSpeak}
+                onChange={(e) => update({ autoSpeak: e.target.checked }, e.target.checked ? '已開啟自動朗讀。' : '已關閉自動朗讀。')}
+              />
+              答完題自動念出單字和例句
+            </label>
           </div>
 
           <div className="card">

@@ -65,13 +65,22 @@ export function weakPoints(sessions: SessionRecord[], today: string): string[] {
 }
 
 /**
- * 最近 n 輪考過的文法點（不含片語），請 AI 換別的點出題。
- * 包含已經準備好、還沒玩的輪，預先準備的幾套之間才不會考一樣的點。
+ * 最近 n 套考過的文法點（不含片語），請 AI 換別的點出題。
+ * 包含已經準備好、還沒玩的套，預先準備的幾套之間才不會考一樣的點。
+ * 玩過的一輪是從套裡切出來的，題目和原本的套重複，所以只算帶來新文法點的紀錄，
+ * 不然最近幾筆都是同一套切出來的輪，回看的範圍會變得太短。
  */
-export function recentTopics(sessions: SessionRecord[], n = 3): string[] {
-  const done = sessions.filter((s) => s.content).sort((a, b) => b.id - a.id).slice(0, n);
+export function recentTopics(sessions: SessionRecord[], n = 4): string[] {
+  const newest = sessions.filter((s) => s.content).sort((a, b) => b.id - a.id);
   const set = new Set<string>();
-  for (const s of done) for (const g of s.content!.grammar) if (g.format !== 'idiom') set.add(g.topic.trim().toLowerCase());
+  let counted = 0;
+  for (const s of newest) {
+    if (counted >= n) break;
+    const topics = s.content!.grammar.filter((g) => g.format !== 'idiom').map((g) => g.topic.trim().toLowerCase());
+    if (!topics.some((t) => !set.has(t))) continue;
+    topics.forEach((t) => set.add(t));
+    counted++;
+  }
   return [...set];
 }
 

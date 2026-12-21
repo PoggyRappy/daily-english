@@ -23,10 +23,12 @@ export const WordSchema = z.object({
   distractors: z.array(z.string()), // 這個字專用的 3 個錯誤選項（舊資料可能沒有）
   theme: z.string().optional(), // 主題 id（節日、季節、生活情境），一般單字為 ""
   fill: FillSchema.optional(), // 舊資料沒有
+  memory_zh: z.string().optional(), // 記憶小提示：字根字首拆解或聯想（舊資料沒有）
+  emoji: z.string().optional(), // 代表意思或情境的 1 個 emoji（舊資料沒有）
 });
 
-/** 給 AI 的結構：theme 和 fill 都必填。 */
-export const GenWordSchema = WordSchema.extend({ theme: z.string(), fill: FillSchema });
+/** 給 AI 的結構：theme、fill、記憶提示和 emoji 都必填。 */
+export const GenWordSchema = WordSchema.extend({ theme: z.string(), fill: FillSchema, memory_zh: z.string(), emoji: z.string() });
 
 /**
  * 文法區的題型：

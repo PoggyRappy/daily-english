@@ -40,12 +40,16 @@ function generateOne(): Promise<Session> {
     // 片語種類、找錯誤題型每套輪流換；出過的片語不再出
     const n = sessions.reduce((a, s) => Math.max(a, s.id), 0) + 1;
     const { idiomKind, errorFormat } = pickVariety(n);
+    const pendingTopics = new Set(
+      sessions.filter((s) => !s.completed).flatMap((s) => (s.content?.grammar ?? []).map((g) => g.topic.trim().toLowerCase())),
+    );
     const usedIdioms = [
       ...new Set(sessions.flatMap((s) => (s.content?.grammar ?? []).filter((g) => g.format === 'idiom').map((g) => g.topic.trim().toLowerCase()))),
     ].slice(-200);
     const content = await generateDaily(createCaller(settings.provider, key), {
       learnedWords: avoid, // 已學過的字，加上準備好還沒玩的
-      weakPoints: weakPoints(sessions, today),
+      // 已經排進還沒玩的套裡的弱點不再出，不然準備好的每一套都會考同一個文法點
+      weakPoints: weakPoints(sessions, today).filter((t) => !pendingTopics.has(t)),
       recentTopics: recentTopics(sessions),
       settings: { ...settings, themes, idiomKind: idiomKind.en, errorFormat, usedIdioms },
     });

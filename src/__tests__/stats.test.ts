@@ -13,13 +13,13 @@ function lesson(date: string, wrongGrammar: string[], wrongWords: number, comple
 }
 
 describe('週報（用假資料手算比對）', () => {
-  // G1 = present perfect，G2 = relative clauses；每輪 10 字 + 5 文法區 = 15 題
+  // G1 = present perfect，G2 = relative clauses；每輪 10 字 + 6 文法區 = 16 題
   const sessions = [
     lesson('2026-12-10', ['G1', 'G2'], 0), // 超過 7 天，不算
-    lesson('2026-12-13', ['G1'], 2), // 11/14
-    lesson('2026-12-13', [], 0), // 同一天第 2 關 14/14 → 當天 25/28 = 89%
-    lesson('2026-12-15', ['G2'], 0), // 13/14 = 93%
-    lesson('2026-12-18', [], 0), // 14/14 = 100%
+    lesson('2026-12-13', ['G1'], 2), // 13/16
+    lesson('2026-12-13', [], 0), // 同一天第 2 關 16/16 → 當天 29/32 = 91%
+    lesson('2026-12-15', ['G2'], 0), // 15/16 = 94%
+    lesson('2026-12-18', [], 0), // 16/16 = 100%
     lesson('2026-12-19', ['G1'], 0, false), // 未完成：不算
   ];
 
@@ -27,10 +27,10 @@ describe('週報（用假資料手算比對）', () => {
     const r = weeklyReport(sessions, '2026-12-19');
     expect(r.from).toBe('2026-12-13');
     expect(r.days.map((d) => d.lessons)).toEqual([2, 0, 1, 0, 0, 1, 0]);
-    expect(r.days[0]).toMatchObject({ xp: 200, accuracy: 90, newWords: 20 });
+    expect(r.days[0]).toMatchObject({ xp: 200, accuracy: 91, newWords: 20 });
     expect(r.studyDays).toBe(3);
     expect(r.weekXp).toBe(400);
-    expect(r.averageAccuracy).toBe(94); // (89 + 93 + 100) / 3 = 94
+    expect(r.averageAccuracy).toBe(95); // (91 + 94 + 100) / 3 = 95
     expect(r.newWords).toBe(40);
     expect(r.topWrongTopics).toEqual([
       { topic: 'present perfect', count: 1 },
