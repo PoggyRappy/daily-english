@@ -30,10 +30,16 @@ export const GenWordSchema = WordSchema.extend({ theme: z.string(), fill: FillSc
 
 /**
  * 文法區的題型：
- * choice 選出填入空格的字；error 找出句子裡錯的部分；verb 依括號裡的原形打出正確動詞形式；idiom 選出片語在句子裡的意思。
+ * choice 選出填入空格的字；verb 依括號裡的原形打出正確動詞形式；idiom 選出片語在句子裡的意思。
+ * 找錯誤四種：error 找出句子裡錯的部分；error_sentence 4 句裡選出有錯的那句；
+ * error_right 4 句裡選出唯一正確的那句；error_fix 句子裡錯的部分用 [ ] 標出，打字改正。
  */
-export const GRAMMAR_FORMATS = ['choice', 'error', 'verb', 'idiom'] as const;
+export const GRAMMAR_FORMATS = ['choice', 'error', 'verb', 'idiom', 'error_sentence', 'error_right', 'error_fix'] as const;
 export type GrammarFormat = (typeof GRAMMAR_FORMATS)[number];
+/** 找錯誤的四種題型：每輪出其中一種，輪流換。 */
+export const ERROR_FORMATS = ['error', 'error_sentence', 'error_right', 'error_fix'] as const satisfies readonly GrammarFormat[];
+export type ErrorFormat = (typeof ERROR_FORMATS)[number];
+export const isErrorFormat = (f: string | undefined): f is ErrorFormat => (ERROR_FORMATS as readonly string[]).includes(f ?? '');
 
 export const GrammarSchema = z.object({
   id: z.string(),
@@ -73,7 +79,17 @@ export interface DailyContent {
 export type Choice = 'A' | 'B' | 'C' | 'D';
 
 /** 練習題的種類。 */
-export type ExerciseType = 'cloze' | 'zh2en' | 'spell' | 'grammar' | 'error' | 'verb' | 'idiom';
+export type ExerciseType =
+  | 'cloze'
+  | 'zh2en'
+  | 'spell'
+  | 'grammar'
+  | 'error' // 找出句子裡錯的那段
+  | 'errsent' // 選出有錯的句子
+  | 'rightsent' // 選出唯一正確的句子
+  | 'errfix' // 錯的部分已標出，打字改正
+  | 'verb'
+  | 'idiom';
 
 /** 一題的作答結果（只記第一次作答）。 */
 export interface ItemResult {

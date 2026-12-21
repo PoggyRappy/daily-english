@@ -23,6 +23,11 @@ export function buildGenerateMessage(input: GenerateInput): string {
       ielts_band: IELTS_BANDS[difficulty - 1],
       cefr_counts: levelCounts(input.settings.wordsPerDay, difficulty),
     })}</輸入>`,
+    `<輸入 id="grammar_plan">${JSON.stringify({
+      error_format: input.settings.errorFormat ?? 'error',
+      idiom_kind: input.settings.idiomKind ?? 'everyday idiom or proverb',
+    })}</輸入>`,
+    `<輸入 id="used_idioms">${JSON.stringify(input.settings.usedIdioms ?? [])}</輸入>`,
     `<輸入 id="themes">${JSON.stringify(
       (input.settings.themes ?? []).map((t) => ({ id: t.id, topic: t.topic, count: t.count })),
     )}</輸入>`,

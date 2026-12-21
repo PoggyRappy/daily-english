@@ -92,6 +92,8 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
 
   const step = queue[pos];
   const total = queue.length;
+  // 打字題：手機鍵盤跳出時，底下的提示、檢查按鈕跟著移到鍵盤上方
+  const keyboard = useKeyboardInset(!!step && isTyped(step) && !feedback);
 
   async function finish(final: Map<string, ItemResult>) {
     const list = [...final.values()];
@@ -209,7 +211,10 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   const isRetry = step.id.endsWith(':retry');
 
   return (
-    <div className="lesson">
+    <div
+      className={`lesson ${keyboard > 0 ? 'kb-open' : ''}`}
+      style={keyboard > 0 ? ({ ['--kb' as string]: `${keyboard}px` } as React.CSSProperties) : undefined}
+    >
       <div className="lesson-top">
         <button className="round-btn" onClick={exit} aria-label="離開">
           ✕
@@ -260,6 +265,37 @@ export function LessonScreen(props: { onExit: () => void; onAgain: () => void })
   );
 }
 
+/**
+ * 手機鍵盤蓋住畫面底部的高度（px）。固定在底部的按鈕是貼著版面底部，鍵盤跳出時會被遮住，
+ * 用 visualViewport 算出鍵盤高度，把按鈕往上移。沒有鍵盤（或 enabled 為 false）時是 0。
+ */
+function useKeyboardInset(enabled: boolean): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!enabled || !vv) {
+      setInset(0);
+      return;
+    }
+    const update = () => {
+      const h = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      const open = h > 80; // 幾十 px 多半是網址列伸縮，不是鍵盤
+      setInset(open ? h : 0);
+      const el = document.activeElement;
+      if (open && el instanceof HTMLInputElement) el.scrollIntoView({ block: 'center' });
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      setInset(0);
+    };
+  }, [enabled]);
+  return inset;
+}
+
 /** 按提示時從按鈕噴出的小星星。 */
 function Sparkles() {
   return (
@@ -283,6 +319,9 @@ const TITLES: Record<Exercise['type'], string> = {
   spell: '拼出空格裡的字',
   grammar: '選出正確的文法',
   error: '找出句子裡錯誤的部分',
+  errsent: '哪一句有文法錯誤？',
+  rightsent: '哪一句的文法完全正確？',
+  errfix: '把標出來的錯誤改正',
   verb: '寫出括號裡動詞的正確形式',
   idiom: '這個片語在句子裡是什麼意思？',
 };
@@ -312,6 +351,19 @@ function ErrorSentence(props: { text: string; parts: string[]; locked: boolean; 
   return (
     <div className="prompt" lang="en">
       {nodes}
+    </div>
+  );
+}
+
+/** 改正錯誤題：把 [ ] 標出的錯誤部分畫上記號。 */
+function FixSentence(props: { text: string }) {
+  const m = props.text.match(/\[([^\]]+)\]/);
+  if (!m || m.index === undefined) return <div className="prompt" lang="en">{props.text}</div>;
+  return (
+    <div className="prompt" lang="en">
+      {props.text.slice(0, m.index)}
+      <span className="seg bad">{m[1]}</span>
+      {props.text.slice(m.index + m[0].length)}
     </div>
   );
 }
@@ -393,6 +445,12 @@ function ExerciseView(props: {
           </>
         ) : ex.type === 'error' ? (
           <ErrorSentence text={ex.prompt} parts={ex.options!} locked={props.locked} answer={ex.answer} choice={props.choice} />
+        ) : ex.type === 'errsent' || ex.type === 'rightsent' ? (
+          <p className="muted sent-note">
+            {ex.type === 'errsent' ? '四句裡只有一句有錯，其他三句都正確。' : '四句裡只有一句正確，其他三句各有一個錯誤。'}
+          </p>
+        ) : ex.type === 'errfix' ? (
+          <FixSentence text={ex.prompt} />
         ) : ex.type === 'idiom' ? (
           <IdiomSentence text={ex.prompt} idiom={ex.idiom ?? ''} />
         ) : (
@@ -421,7 +479,7 @@ function ExerciseView(props: {
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
-          placeholder="輸入英文"
+          placeholder={ex.type === 'errfix' ? '輸入改正後的寫法' : '輸入英文'}
           value={props.choice}
           disabled={props.locked}
           onChange={(e) => props.onChoice(e.target.value)}
@@ -442,7 +500,7 @@ function ExerciseView(props: {
               <button
                 key={o}
                 lang={ex.type === 'idiom' ? 'zh-Hant' : 'en'}
-                className={`opt ${cls} ${gone ? 'gone' : ''}`}
+                className={`opt ${cls} ${gone ? 'gone' : ''} ${ex.type === 'errsent' || ex.type === 'rightsent' ? 'sentence-opt' : ''}`}
                 disabled={props.locked || gone}
                 onClick={() => props.onChoice(o)}
               >
@@ -484,7 +542,17 @@ function Feedback(props: { ex: Exercise; correct: boolean; note?: string; date: 
           錯在 <b lang="en">{ex.answer}</b>，應改成 <b lang="en">{ex.correction}</b>
         </p>
       )}
-      {!correct && ex.type !== 'error' && (
+      {ex.type === 'errfix' && (
+        <p>
+          <b lang="en">{ex.wrong}</b> 應改成 <b lang="en">{ex.answer}</b>
+        </p>
+      )}
+      {ex.type === 'errsent' && ex.correction && (
+        <p>
+          {correct ? '這句' : '錯的是這句'}應改成：<b lang="en">{ex.correction}</b>
+        </p>
+      )}
+      {!correct && ex.type !== 'error' && ex.type !== 'errfix' && ex.type !== 'errsent' && (
         <p>
           正確答案：<b lang="en">{ex.answer}</b>
         </p>

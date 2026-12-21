@@ -6,6 +6,7 @@ import { todayKey } from './dates';
 import { addLesson, allSessions, getApiKey, loadSettings, pendingLesson, wordsToAvoid, type Session } from './db';
 import { recentTopics, weakPoints } from './stats';
 import { pickThemes } from './themes';
+import { pickVariety } from './variety';
 
 /** 手上要保持幾套還沒玩的題目。 */
 export const BUFFER_SIZE = 3;
@@ -36,11 +37,17 @@ function generateOne(): Promise<Session> {
     const [avoid, sessions, settings] = await Promise.all([wordsToAvoid(), allSessions(), loadSettings()]);
     const key = await getApiKey(settings.provider);
     const themes = pickThemes(today, settings.wordsPerDay);
+    // 片語種類、找錯誤題型每套輪流換；出過的片語不再出
+    const n = sessions.reduce((a, s) => Math.max(a, s.id), 0) + 1;
+    const { idiomKind, errorFormat } = pickVariety(n);
+    const usedIdioms = [
+      ...new Set(sessions.flatMap((s) => (s.content?.grammar ?? []).filter((g) => g.format === 'idiom').map((g) => g.topic.trim().toLowerCase()))),
+    ].slice(-200);
     const content = await generateDaily(createCaller(settings.provider, key), {
       learnedWords: avoid, // 已學過的字，加上準備好還沒玩的
       weakPoints: weakPoints(sessions, today),
       recentTopics: recentTopics(sessions),
-      settings: { ...settings, themes },
+      settings: { ...settings, themes, idiomKind: idiomKind.en, errorFormat, usedIdioms },
     });
     return addLesson({ ...content, themes: themes.map((t) => ({ id: t.id, zh: t.zh, emoji: t.emoji })) }, today, settings.difficulty);
   })();

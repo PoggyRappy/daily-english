@@ -1,6 +1,6 @@
 // 檢查 AI 產生的每日內容是否符合 prompts/daily.md 的 <限制>。
 // 只擋會讓 App 出錯或違反學習規則的問題；字數等「大約」的要求放寬檢查，避免一直重試。
-import { CEFR, GRAMMAR_FORMATS, type GrammarFormat, DailyContentSchema, type DailyContent } from './schema';
+import { CEFR, DailyContentSchema, isErrorFormat, type DailyContent, type ErrorFormat, type GrammarFormat } from './schema';
 import { levelCounts } from './game';
 import type { ThemePick } from './themes';
 
@@ -9,10 +9,16 @@ export interface GenerateSettings {
   c1Ratio?: number; // 舊欄位，已不使用
   difficulty?: number; // 1–5，對應 IELTS 分數，決定單字程度比例和文法難度
   themes?: ThemePick[]; // 這一輪要混入的主題單字
+  idiomKind?: string; // 這一套片語題的種類（給 AI 的說明）
+  errorFormat?: ErrorFormat; // 這一套找錯誤要出哪一種
+  usedIdioms?: string[]; // 之前出過的片語，不能再出（小寫）
 }
 
-/** 每輪文法區各題型的題數：填空選擇 2、找錯誤 1、動詞形式 1、片語意思 1。 */
-export const GRAMMAR_PLAN: Record<GrammarFormat, number> = { choice: 2, error: 1, verb: 1, idiom: 1 };
+/** 每輪文法區各題型的題數：填空選擇 2、找錯誤 1（四種找錯題型之一）、動詞形式 1、片語意思 1。 */
+export const GRAMMAR_PLAN = { choice: 2, error: 1, verb: 1, idiom: 1 } as const;
+type PlanKey = keyof typeof GRAMMAR_PLAN;
+/** 題型歸到哪一類計算題數（四種找錯題型都算 error）。 */
+export const planKey = (f: GrammarFormat): PlanKey => (isErrorFormat(f) ? 'error' : (f as PlanKey));
 export const GRAMMAR_COUNT = Object.values(GRAMMAR_PLAN).reduce((a, b) => a + b, 0);
 
 const stripOption = (o: string) => o.replace(/^\s*[A-D][.)、:：]\s*/, '').trim();
@@ -189,10 +195,14 @@ export function validateDailyContent(
 
   // 文法題
   if (c.grammar.length !== GRAMMAR_COUNT) errors.push(`文法題應為 ${GRAMMAR_COUNT} 題，實際 ${c.grammar.length} 題`);
-  for (const f of GRAMMAR_FORMATS) {
-    const got = c.grammar.filter((g) => g.format === f).length;
-    if (got !== GRAMMAR_PLAN[f]) errors.push(`format 為 ${f} 的題目應為 ${GRAMMAR_PLAN[f]} 題，實際 ${got} 題`);
+  for (const f of Object.keys(GRAMMAR_PLAN) as PlanKey[]) {
+    const got = c.grammar.filter((g) => planKey(g.format) === f).length;
+    const name = f === 'error' ? 'error / error_sentence / error_right / error_fix' : f;
+    if (got !== GRAMMAR_PLAN[f]) errors.push(`format 為 ${name} 的題目應為 ${GRAMMAR_PLAN[f]} 題，實際 ${got} 題`);
   }
+  const want = settings.errorFormat;
+  if (want && c.grammar.some((g) => isErrorFormat(g.format) && g.format !== want))
+    errors.push(`這一輪的找錯誤題 format 要用 ${want}`);
   const topics = c.grammar.map((g) => g.topic.trim().toLowerCase());
   const dupTopic = topics.find((t, i) => topics.indexOf(t) !== i);
   if (dupTopic) errors.push(`同一輪的文法點不能重複：${dupTopic}`);
@@ -201,6 +211,16 @@ export function validateDailyContent(
     if (ids.has(g.id)) errors.push(`題號重複：${g.id}`);
     ids.add(g.id);
     const opts = g.options.map(stripOption);
+    if (g.format === 'error_fix') {
+      if (g.options.length !== 0) errors.push(`${g.id}（error_fix）的 options 要是空陣列`);
+      const marks = g.question.match(/\[[^\]]+\]/g) ?? [];
+      if (marks.length !== 1 || /[[\]]/.test(g.question.replace(marks[0] ?? '', '')))
+        errors.push(`${g.id}（error_fix）的 question 要用一組 [ ] 標出錯的那段，例如 She [have lived] here since 2010.`);
+      const wrong = (marks[0] ?? '').slice(1, -1).trim().toLowerCase();
+      if (g.accepted.length < 1 || g.accepted.length > 3 || g.accepted.some((a) => !a.trim() || a.trim().toLowerCase() === wrong))
+        errors.push(`${g.id}（error_fix）的 accepted 要有 1–3 個改正後的寫法，而且要和 [ ] 裡錯的寫法不同`);
+      continue;
+    }
     if (g.format === 'verb') {
       if (g.options.length !== 0) errors.push(`${g.id}（verb）的 options 要是空陣列`);
       if (blanks(g.question) !== 1) errors.push(`${g.id}（verb）的 question 要有正好 1 個 ___ 空格`);
@@ -229,6 +249,17 @@ export function validateDailyContent(
       if (g.accepted.length !== 1 || !g.accepted[0].trim() || g.accepted[0].trim() === wrong)
         errors.push(`${g.id}（error）的 accepted 要有 1 個：錯的部分改正後的寫法`);
     }
+    if (g.format === 'error_sentence' || g.format === 'error_right') {
+      if (opts.some((o) => countWords(o) < 4 || blanks(o) > 0))
+        errors.push(`${g.id}（${g.format}）的 4 個選項都要是完整的英文句子`);
+      if (g.format === 'error_sentence') {
+        const wrong = opts['ABCD'.indexOf(g.answer)] ?? '';
+        if (g.accepted.length !== 1 || !g.accepted[0].trim() || g.accepted[0].trim() === wrong)
+          errors.push(`${g.id}（error_sentence）的 accepted 要有 1 個：錯的那句改正後的完整句子`);
+      }
+    }
+    if (g.format === 'idiom' && (settings.usedIdioms ?? []).includes(g.topic.trim().toLowerCase()))
+      errors.push(`${g.id}（idiom）的片語「${g.topic}」之前出過了，換一個`);
     if (g.format === 'idiom' && !g.question.toLowerCase().includes(g.topic.toLowerCase().trim()))
       errors.push(`${g.id}（idiom）的 topic 是片語本身，要原封不動地出現在 question 裡（${g.topic}）`);
   }

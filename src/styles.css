@@ -176,6 +176,10 @@ input:focus { outline: none; border-color: var(--teal); }
   padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, 0.96);
   border-radius: 26px 26px 0 0; box-shadow: 0 -6px 18px rgba(35, 50, 74, 0.14);
 }
+/* 打字題鍵盤跳出時：按鈕貼在鍵盤上方，底部不用再留安全區 */
+.lesson .footer { bottom: var(--kb, 0px); }
+.lesson.kb-open .footer { padding: 10px 14px 10px; border-radius: 20px 20px 0 0; }
+.lesson.kb-open .footer-row .btn { padding-top: 10px; padding-bottom: 10px; }
 .footer.right { background: #dff7e5; }
 .footer.wrong { background: #ffe3e3; }
 .footer h3 { margin: 0 0 6px; font-size: 1.25rem; font-weight: 900; }
@@ -361,6 +365,8 @@ button.node:disabled { cursor: default; }
 .prompt .seg.sel { background: #e3f2ff; }
 .prompt .seg.bad { border-bottom-color: var(--coral); background: #ffe9e6; }
 .opt .mark { color: var(--sky-dark); margin-right: 6px; }
+.opt.sentence-opt { font-weight: 600; line-height: 1.45; text-align: left; }
+.sent-note { margin: 0; }
 .prompt mark.idiom { background: linear-gradient(transparent 55%, #ffe28a 55%); color: inherit; font-weight: 900; padding: 0 2px; }
 
 /* 圖鑑 A–Z */

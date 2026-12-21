@@ -23,7 +23,8 @@ export interface Exercise {
   theme?: string; // 主題標籤文字，例如「🎄 聖誕節」（找不到圖示時才顯示 emoji）
   themeId?: string; // 主題 id，畫面用來配對 icons.tsx 的圖示
   themeZh?: string;
-  correction?: string; // 找錯誤題：錯的部分正確的寫法
+  correction?: string; // 找錯誤題：錯的部分（或錯的那句）正確的寫法
+  wrong?: string; // 改正錯誤題：句子裡標出來的錯誤寫法
   idiom?: string; // 片語題：句子裡要標出的片語
   word?: Word;
   grammar?: Grammar;
@@ -211,6 +212,27 @@ function grammarExercise(g: Grammar): Exercise {
       near: [],
     };
   }
+  if (format === 'error_fix') {
+    const accepted = (g.accepted ?? []).map((a) => a.trim()).filter(Boolean);
+    const wrong = g.question.match(/\[([^\]]+)\]/)?.[1]?.trim() ?? '';
+    return {
+      ...base,
+      type: 'errfix',
+      prompt: g.question,
+      answer: accepted[0] ?? '',
+      accept: accepted.map((a) => normalizeTyped(a)),
+      alts: [],
+      near: [],
+      wrong,
+      correction: accepted[0],
+    };
+  }
+  if (format === 'error_sentence') {
+    return { ...base, type: 'errsent', prompt: '', options: opts, answer: picked, correction: g.accepted?.[0]?.trim() };
+  }
+  if (format === 'error_right') {
+    return { ...base, type: 'rightsent', prompt: '', options: opts, answer: picked };
+  }
   if (format === 'error') {
     return { ...base, type: 'error', prompt: g.question, options: opts, answer: picked, correction: g.accepted?.[0]?.trim() };
   }
@@ -312,7 +334,7 @@ export function maxHints(ex: Exercise): number {
 
 /** 要自己打字作答的題目（拼字、動詞形式）。 */
 export function isTyped(ex: Exercise): boolean {
-  return ex.type === 'spell' || ex.type === 'verb';
+  return ex.type === 'spell' || ex.type === 'verb' || ex.type === 'errfix';
 }
 
 /**
@@ -327,7 +349,7 @@ export function hintState(ex: Exercise, level: number): HintState {
     const prefix = ex.answer.slice(0, Math.min(level, maxHints(ex)));
     return { ...state, text: `提示：開頭是「${prefix}」`, spellPrefix: prefix };
   }
-  if (ex.type === 'grammar' || ex.type === 'error') state.text = `提示：這題考「${ex.grammar?.topic ?? '文法'}」`;
+  if (ex.type === 'grammar' || ex.type === 'error' || ex.type === 'errsent' || ex.type === 'rightsent') state.text = `提示：這題考「${ex.grammar?.topic ?? '文法'}」`;
   else if (ex.type === 'idiom') state.text = '提示：片語不能照字面翻譯，從整句的情境來猜';
   else {
     state.firstLetter = ex.answer[0];
@@ -340,6 +362,9 @@ export function hintState(ex: Exercise, level: number): HintState {
 /** 念出答案用的句子：文法題把空格換成正確答案。 */
 export function sentenceWithAnswer(ex: Exercise): string {
   if (ex.type === 'error' && ex.correction) return ex.prompt.replace(ex.answer, ex.correction);
+  if (ex.type === 'errsent') return ex.correction ?? ex.answer;
+  if (ex.type === 'rightsent') return ex.answer;
+  if (ex.type === 'errfix') return ex.prompt.replace(/\[[^\]]*\]/, ex.answer);
   if (ex.type === 'idiom') return ex.prompt;
   if (ex.grammar) {
     const filled = ex.grammar.question.replace(BLANK_RE, ex.answer);
